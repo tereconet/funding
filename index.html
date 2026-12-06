@@ -1,0 +1,1641 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TERECONET Research Grant Portal</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Plus+Jakarta+Sans:wght@600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="./css/bluescale.css" />
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <script src="./js/config.js"></script>
+  <script src="./js/api.js"></script>
+  <script src="./js/app.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.3/dist/cdn.min.js"></script>
+</head>
+<body x-data="trgarsApp()" x-init="init()" class="min-h-screen flex flex-col">
+
+  <!-- ==================================================================== -->
+  <!-- TOP WHITE TERECONET HEADER BAR (MATCHING EVENTS PORTAL STYLE)        -->
+  <!-- ==================================================================== -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30 no-print">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-4">
+      <!-- Official TERECONET Logo -->
+      <div class="flex items-center gap-3 cursor-pointer" @click="switchTab('PUBLIC_CALL')">
+        <img src="./assets/tereconet-logo.png" alt="TERECONET" class="h-10 sm:h-11 w-auto object-contain" />
+        <div class="hidden md:block border-l border-slate-200 pl-3">
+          <div class="text-sm font-bold text-[#00205B] leading-tight">Research Grant Portal</div>
+          <div class="text-[11px] text-slate-500">Application &amp; Developmental Peer Review</div>
+        </div>
+      </div>
+
+      <!-- Right Navigation & Sign-In Button -->
+      <div class="flex flex-wrap items-center gap-2.5">
+        <template x-if="user">
+          <div class="flex flex-wrap items-center gap-2">
+            <button @click="switchTab('PUBLIC_CALL')"
+                    :class="activeTab === 'PUBLIC_CALL' ? 'btn-navy py-1.5 px-3.5 text-xs' : 'btn-secondary py-1.5 px-3.5 text-xs'">
+              Grant Calls
+            </button>
+
+            <button @click="switchTab('MY_GRANTS')"
+                    :class="activeTab === 'MY_GRANTS' ? 'btn-navy py-1.5 px-3.5 text-xs' : 'btn-secondary py-1.5 px-3.5 text-xs'">
+              My Applications (<span x-text="myApplications.length"></span>)
+            </button>
+
+            <button x-show="myReviews.length > 0 || activeReviewToken"
+                    @click="switchTab('MY_REVIEWS')"
+                    :class="activeTab === 'MY_REVIEWS' ? 'btn-navy py-1.5 px-3.5 text-xs' : 'btn-secondary py-1.5 px-3.5 text-xs'">
+              My Reviews (<span x-text="myReviews.length"></span>)
+            </button>
+
+            <button x-show="user.isCoordinator"
+                    @click="switchTab('MANAGER_HUB')"
+                    :class="activeTab === 'MANAGER_HUB' ? 'btn-navy py-1.5 px-3.5 text-xs' : 'btn-secondary py-1.5 px-3.5 text-xs'">
+              <span x-text="user.isGlobalAdmin ? 'Admin Hub' : 'Board Hub'"></span>
+            </button>
+
+            <button @click="openProfileModal()"
+                    class="px-3 py-1.5 text-xs bg-slate-50 hover:bg-slate-100 text-[#00205B] font-medium border border-slate-200 rounded-lg"
+                    title="Edit TERECONET Credentials & Affiliate Proof">
+              <span x-text="user.fullName || user.email"></span>
+            </button>
+
+            <button @click="logout()" class="px-3 py-1.5 text-xs text-slate-500 hover:text-slate-800">
+              Sign out
+            </button>
+          </div>
+        </template>
+
+        <template x-if="!user">
+          <div class="flex items-center gap-2">
+            <button x-show="activeReviewToken"
+                    @click="switchTab('MY_REVIEWS')"
+                    class="btn-ice text-xs">
+              Invited Review Workspace
+            </button>
+            <button @click="openSignInModal()" class="btn-signin-navy">
+              Sign in
+            </button>
+          </div>
+        </template>
+      </div>
+    </div>
+  </header>
+
+  <!-- Global Banner Notification -->
+  <div x-show="banner.message" x-cloak class="max-w-6xl w-full mx-auto px-4 sm:px-6 mt-5 no-print">
+    <div :class="banner.type === 'error' ? 'bg-red-50 text-red-900 border-red-200' : 'acad-panel-ice text-[#00205B]'"
+         class="p-3.5 border rounded-xl flex items-center justify-between text-sm">
+      <span x-text="banner.message"></span>
+      <button @click="banner.message = ''" class="text-xs font-semibold underline ml-4">Dismiss</button>
+    </div>
+  </div>
+
+  <!-- Unconfigured Backend Notice -->
+  <div x-show="!backendConfigured" x-cloak class="max-w-6xl w-full mx-auto px-4 sm:px-6 mt-5 no-print">
+    <div class="acad-panel-ice p-3.5 text-xs text-slate-700 flex flex-wrap items-center justify-between gap-2">
+      <span><strong>Setup Preview Mode:</strong> Paste your deployed Google Apps Script Web App URL in <code class="font-mono-code">js/config.js</code> to connect live Google Sign-In &amp; database submissions.</span>
+    </div>
+  </div>
+
+  <!-- ==================================================================== -->
+  <!-- MAIN WORKSPACE CONTAINER                                             -->
+  <!-- ==================================================================== -->
+  <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8 no-print">
+
+    <!-- ================================================================== -->
+    <!-- VIEW 1: PUBLIC GRANT CALL FRONT PAGE (TERECONET EVENTS AESTHETIC)  -->
+    <!-- ================================================================== -->
+    <section x-show="activeTab === 'PUBLIC_CALL'" class="space-y-8">
+
+      <!-- Multi-Batch Selector Pill Row (if multiple rounds are public) -->
+      <div x-show="publicBatches.length > 1" class="flex flex-wrap items-center gap-2">
+        <span class="text-xs font-semibold text-slate-500 mr-1">Funding Rounds:</span>
+        <template x-for="b in publicBatches" :key="b.batchId">
+          <button @click="selectedPublicBatchId = b.batchId"
+                  :class="currentPublicBatch.batchId === b.batchId ? 'btn-navy text-xs py-1.5 px-3.5' : 'btn-secondary text-xs py-1.5 px-3.5'"
+                  x-text="b.batchCode + ' — ' + b.title"></button>
+        </template>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
+
+        <!-- LEFT MAIN COLUMN (8 cols) -->
+        <div class="lg:col-span-8 space-y-8">
+
+          <!-- Open Grant Call Section -->
+          <div class="space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2 tereconet-section-title">
+              <h1 class="text-xl sm:text-2xl" x-text="currentPublicBatch.title"></h1>
+              <span class="status-badge"
+                    :class="currentPublicBatch.intakeMode === 'OPEN_ROLLING' ? 'badge-open' : 'badge-ice'">
+                <span :class="currentPublicBatch.intakeMode === 'OPEN_ROLLING' ? 'dot-open' : 'dot-past'"></span>
+                <span x-text="currentPublicBatch.intakeMode === 'OPEN_ROLLING' ? 'Open • Rolling Review' : currentPublicBatch.intakeMode"></span>
+              </span>
+            </div>
+
+            <div class="acad-card p-6 space-y-4">
+              <p class="text-sm sm:text-base text-slate-700 leading-relaxed" x-text="currentPublicBatch.subtitle"></p>
+              <p class="text-sm text-slate-600 leading-relaxed" x-text="currentPublicBatch.callDetails?.overview"></p>
+
+              <!-- Grant Terms List -->
+              <ul class="pt-2 space-y-2 text-sm text-slate-700">
+                <template x-for="term in (currentPublicBatch.callDetails?.grantTerms || [])" :key="term">
+                  <li class="flex items-start gap-2.5">
+                    <span class="dot-upcoming mt-1.5 shrink-0"></span>
+                    <span x-text="term"></span>
+                  </li>
+                </template>
+              </ul>
+
+              <!-- Primary Action Bar -->
+              <div class="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                <button @click="showConsentModal = true" class="btn-secondary text-xs">
+                  BERA Consent Form Template (Printable)
+                </button>
+
+                <template x-if="!user">
+                  <div class="flex flex-wrap items-center gap-2.5">
+                    <div id="google-signin-btn-hero"></div>
+                    <button x-show="!googleClientId" @click="openSignInModal()" class="btn-primary text-xs">
+                      Sign in to Apply &rarr;
+                    </button>
+                  </div>
+                </template>
+
+                <template x-if="user">
+                  <button @click="startOrContinueApplication(currentPublicBatch)"
+                          :disabled="currentPublicBatch.intakeMode !== 'OPEN_ROLLING'"
+                          class="btn-primary text-xs">
+                    Start / Continue Grant Application &rarr;
+                  </button>
+                </template>
+              </div>
+            </div>
+          </div>
+
+          <!-- Priority Focus Areas Section -->
+          <div class="space-y-4">
+            <div class="flex items-center justify-between tereconet-section-title">
+              <h2 class="text-lg">Priority Focus Areas</h2>
+              <span class="text-xs font-normal text-slate-500"
+                    x-text="(currentPublicBatch.callDetails?.focusAreas || []).length + ' areas'"></span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <template x-for="(area, idx) in (currentPublicBatch.callDetails?.focusAreas || [])" :key="idx">
+                <div class="acad-card p-4 space-y-1.5">
+                  <div class="text-xs font-semibold text-blue-700" x-text="'Focus Area 0' + (idx + 1)"></div>
+                  <div class="text-sm text-slate-800 leading-relaxed" x-text="area"></div>
+                </div>
+              </template>
+            </div>
+          </div>
+
+          <!-- Developmental Peer-Review & 20-Point Scoring Rubric -->
+          <div class="space-y-4">
+            <div class="flex items-center justify-between tereconet-section-title">
+              <h2 class="text-lg">Evaluation Criteria &amp; Developmental Review</h2>
+              <span class="text-xs font-normal text-slate-500">20-point scale</span>
+            </div>
+            <div class="acad-card divide-y divide-slate-100">
+              <template x-for="crit in (currentPublicBatch.callDetails?.reviewCriteria || [])" :key="crit">
+                <div class="p-4 text-sm text-slate-700 leading-relaxed" x-text="crit"></div>
+              </template>
+            </div>
+          </div>
+        </div>
+
+        <!-- RIGHT SIDEBAR COLUMN (4 cols — Matching Calendar / Past Events Sidebar) -->
+        <div class="lg:col-span-4 space-y-5">
+
+          <!-- Key Grant Highlights Card -->
+          <div class="acad-card p-5 space-y-4">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+              <span class="text-base font-bold text-[#00205B]">Grant Overview</span>
+              <span class="font-mono-code text-xs font-semibold text-slate-500" x-text="currentPublicBatch.batchCode"></span>
+            </div>
+
+            <div class="space-y-3 text-sm">
+              <div class="flex items-center justify-between py-1.5 border-b border-slate-50">
+                <span class="text-slate-500">Max Seed Funding</span>
+                <strong class="font-mono-code text-[#00205B]" x-text="formatVND(currentPublicBatch.maxGrantVND) + ' VND'"></strong>
+              </div>
+              <div class="flex items-center justify-between py-1.5 border-b border-slate-50">
+                <span class="text-slate-500">Project Validity</span>
+                <strong class="text-slate-800">Up to 12 Months</strong>
+              </div>
+              <div class="flex items-center justify-between py-1.5 border-b border-slate-50"
+                   x-show="formatCleanDate(currentPublicBatch.projectEndCap)">
+                <span class="text-slate-500">Batch Completion Cap</span>
+                <strong class="font-mono-code text-slate-800" x-text="formatCleanDate(currentPublicBatch.projectEndCap)"></strong>
+              </div>
+              <div class="flex items-center justify-between py-1.5">
+                <span class="text-slate-500">Peer Review Mode</span>
+                <strong class="text-slate-800">Double-Blind</strong>
+              </div>
+            </div>
+
+            <!-- Status Legend Dots (Matching Events Calendar Legend) -->
+            <div class="pt-3 border-t border-slate-100 flex items-center justify-center gap-4 text-xs text-slate-500">
+              <span class="inline-flex items-center gap-1.5"><span class="dot-open"></span> Open</span>
+              <span class="inline-flex items-center gap-1.5"><span class="dot-upcoming"></span> Rolling</span>
+              <span class="inline-flex items-center gap-1.5"><span class="dot-past"></span> Closed</span>
+            </div>
+          </div>
+
+          <!-- Eligibility Criteria Card -->
+          <div class="acad-card p-5 space-y-3">
+            <h3 class="text-base font-bold text-[#00205B] border-b border-slate-100 pb-2.5">Eligibility Criteria</h3>
+            <ul class="space-y-2.5 text-xs sm:text-sm text-slate-600 leading-relaxed">
+              <template x-for="item in (currentPublicBatch.callDetails?.eligibility || [])" :key="item">
+                <li class="flex items-start gap-2">
+                  <span class="text-[#00205B] font-bold mt-0.5">&#10003;</span>
+                  <span x-text="item"></span>
+                </li>
+              </template>
+            </ul>
+          </div>
+
+          <!-- Grantee Commitments & Contact Card -->
+          <div class="acad-card-subtle p-5 space-y-3">
+            <h3 class="text-base font-bold text-[#00205B] border-b border-slate-200 pb-2">Grantee Commitments</h3>
+            <ul class="space-y-2 text-xs text-slate-600 leading-relaxed">
+              <template x-for="ob in (currentPublicBatch.callDetails?.obligations || [])" :key="ob">
+                <li x-text="ob"></li>
+              </template>
+            </ul>
+            <div class="pt-3 border-t border-slate-200 text-xs text-slate-600">
+              <div class="font-semibold text-slate-800" x-text="'Grant Lead: ' + (currentPublicBatch.callDetails?.contactLead || 'Dr Tran Thanh Vu')"></div>
+              <a :href="'mailto:' + (currentPublicBatch.callDetails?.contactEmail || 'vutranthanh.ed@gmail.com')"
+                 class="text-blue-700 underline font-mono-code mt-0.5 inline-block"
+                 x-text="currentPublicBatch.callDetails?.contactEmail || 'vutranthanh.ed@gmail.com'"></a>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- VIEW 2: APPLICANT WORKSPACE ([MY APPLICATIONS] & 7-PART EDITOR)    -->
+    <!-- ================================================================== -->
+    <section x-show="activeTab === 'MY_GRANTS'" x-cloak class="space-y-6">
+
+      <div x-show="user && !user.applicantReady" class="acad-panel-ice p-4 flex flex-wrap items-center justify-between gap-3">
+        <div class="text-sm text-slate-800">
+          <strong class="text-[#00205B]">Action Needed Before Submitting:</strong> Confirm your TERECONET System Credentials and upload your <strong>Proof of Affiliate Status</strong> (certificate of completion, membership confirmation, or research group verification).
+        </div>
+        <button @click="openProfileModal()" class="btn-primary text-xs">Complete Credentials &amp; Proof</button>
+      </div>
+
+      <div x-show="!editingApp" class="space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3 tereconet-section-title">
+          <h2 class="text-xl">My Grant Applications &amp; Awards</h2>
+          <button @click="startNewApplicationModal()" class="btn-primary text-xs">+ New Grant Application</button>
+        </div>
+
+        <div x-show="myApplications.length === 0" class="acad-card p-10 text-center text-sm text-slate-500">
+          You have not started any grant applications yet. Click <strong>+ New Grant Application</strong> above to begin.
+        </div>
+
+        <div x-show="myApplications.length > 0" class="space-y-3.5">
+          <template x-for="app in myApplications" :key="app.appId">
+            <div class="acad-card p-5">
+              <div class="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="font-mono-code font-bold text-sm text-[#00205B]" x-text="app.appId"></span>
+                    <span class="status-badge badge-royal" x-text="app.appStatus"></span>
+                    <span x-show="app.fundingStatus && app.fundingStatus !== 'NONE'"
+                          class="status-badge badge-open" x-text="'FUNDING: ' + app.fundingStatus"></span>
+                    <span class="font-mono-code text-xs text-slate-400" x-text="'v' + app.currentVersion"></span>
+                  </div>
+                  <h3 class="text-base font-bold text-slate-900 mt-1.5" x-text="app.projectTitle"></h3>
+                  <div class="text-xs text-slate-500 mt-1">
+                    <span x-text="app.batchTitle"></span> &bull;
+                    Requested: <strong class="font-mono-code text-slate-700" x-text="formatVND(app.requestedAmountVND) + ' VND'"></strong>
+                    <template x-if="app.appStatus === 'APPROVED'">
+                      <span> &bull; Approved Grant: <strong class="font-mono-code text-[#00205B]" x-text="formatVND(app.approvedAmountVND) + ' VND'"></strong></span>
+                    </template>
+                  </div>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2">
+                  <button @click="openApplicationEditor(app)" class="btn-primary text-xs"
+                          x-text="['DRAFT','REVISION_REQUESTED'].includes(app.appStatus) ? 'Edit / Submit Proposal' : 'View Details & Feedback'"></button>
+                  <button x-show="['DRAFT','SUBMITTED','REVISION_REQUESTED'].includes(app.appStatus)"
+                          @click="withdrawMyApp(app.appId)" class="btn-secondary text-xs">Withdraw</button>
+                </div>
+              </div>
+
+              <div x-show="app.fundingNote" class="mt-3 p-3 acad-panel-ice text-xs text-slate-800">
+                <strong class="text-[#00205B]">Grant &amp; Funding Note:</strong>
+                <span x-text="app.fundingNote"></span>
+              </div>
+            </div>
+          </template>
+        </div>
+      </div>
+
+      <!-- 7-SECTION WEB APPLICATION FORM EDITOR -->
+      <div x-show="editingApp" class="space-y-5">
+        <div class="acad-card p-4 bg-white flex flex-wrap items-center justify-between gap-3 sticky top-16 z-20">
+          <div>
+            <div class="flex items-center gap-2">
+              <button @click="editingApp = null" class="text-xs text-blue-700 font-semibold underline">&larr; Back to My Applications</button>
+              <span class="font-mono-code text-xs font-bold text-slate-700" x-text="appForm.appId || 'NEW DRAFT'"></span>
+              <span class="status-badge badge-royal" x-text="appForm.appStatus || 'DRAFT'"></span>
+            </div>
+            <div class="text-sm font-bold text-[#00205B] mt-0.5" x-text="appForm.batchTitle"></div>
+          </div>
+
+          <div class="flex items-center gap-2" x-show="isAppEditable()">
+            <button @click="saveDraft()" :disabled="busy" class="btn-secondary text-xs">Save Draft</button>
+            <button @click="submitProposal()" :disabled="busy" class="btn-primary text-xs">
+              <span x-text="appForm.appStatus === 'REVISION_REQUESTED' ? 'Submit Revised Proposal (v' + (appForm.currentVersion + 1) + ')' : 'Submit Proposal'"></span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Peer-Review Feedback Panel -->
+        <div x-show="(appForm.anonymizedReviews && appForm.anonymizedReviews.length > 0) || appForm.fundingNote"
+             class="acad-panel-ice p-5 space-y-3">
+          <h3 class="text-sm font-bold text-[#00205B]">Peer-Review Feedback &amp; Committee Notes</h3>
+          <div x-show="appForm.fundingNote" class="p-3 bg-white border border-blue-200 rounded-lg text-sm">
+            <strong>Grant Committee / Funding Note:</strong> <span x-text="appForm.fundingNote"></span>
+          </div>
+          <template x-for="rev in (appForm.anonymizedReviews || [])" :key="rev.reviewerLabel + rev.version">
+            <div class="p-4 bg-white border border-slate-200 rounded-lg space-y-2 text-sm">
+              <div class="flex flex-wrap justify-between gap-2 border-b border-slate-100 pb-1.5">
+                <strong x-text="rev.reviewerLabel + ' (Version v' + rev.version + ')'"></strong>
+                <span class="font-mono-code text-xs font-bold text-[#00205B]"
+                      x-text="'Score: ' + (rev.scores?.totalScore || '-') + '/20 • ' + rev.recommendation"></span>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-slate-700">
+                <div><strong>Significance (<span x-text="rev.scores?.significance"></span>/5):</strong> <span x-text="rev.scores?.significanceNote"></span></div>
+                <div><strong>Rigour (<span x-text="rev.scores?.rigour"></span>/5):</strong> <span x-text="rev.scores?.rigourNote"></span></div>
+                <div><strong>Impact &amp; Outputs (<span x-text="rev.scores?.impactOutputs"></span>/5):</strong> <span x-text="rev.scores?.impactOutputsNote"></span></div>
+                <div><strong>Budget (<span x-text="rev.scores?.budget"></span>/5):</strong> <span x-text="rev.scores?.budgetNote"></span></div>
+              </div>
+              <div class="pt-2 border-t border-slate-100 whitespace-pre-line text-slate-800" x-text="rev.commentsToApplicant"></div>
+            </div>
+          </template>
+
+          <div x-show="appForm.appStatus === 'REVISION_REQUESTED'" class="pt-2">
+            <label class="block text-xs font-bold text-[#00205B] mb-1">Revision Response Note (Required for Resubmission — Blinded)</label>
+            <textarea x-model="appForm.revisionNote" rows="4" class="acad-input"
+                      placeholder="Summarize how you have revised your proposal in response to the reviewers' suggestions (do not include your name)..."></textarea>
+          </div>
+        </div>
+
+        <!-- Post-Award Final Report Box -->
+        <div x-show="appForm.appStatus === 'APPROVED'" class="acad-card p-5 space-y-4">
+          <div>
+            <h3 class="text-base font-bold text-[#00205B]">Approved Grant Deliverables &amp; Disbursement Status</h3>
+            <p class="text-xs text-slate-600 mt-0.5">Funding Status: <strong class="font-mono-code text-blue-800" x-text="appForm.fundingStatus"></strong> &bull; Approved Grant: <strong class="font-mono-code" x-text="formatVND(appForm.approvedAmountVND) + ' VND'"></strong></p>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Final Report / Manuscript Link (Google Drive / DOI / OSF)</label>
+              <input type="url" x-model="reportForm.finalReportUrl" class="acad-input" placeholder="https://..." />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">TERECONET Webinar Presentation Date / Availability *</label>
+              <input type="text" x-model="reportForm.webinarDate" class="acad-input" placeholder="e.g., Ready for upcoming TERECONET Webinar" />
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Summary of Key Findings &amp; Classroom Implications *</label>
+            <textarea x-model="reportForm.finalSummary" rows="3" class="acad-input" placeholder="Summarize completed research findings..."></textarea>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Outputs &amp; TERECONET Funding Acknowledgement Citation</label>
+            <input type="text" x-model="reportForm.outputsCitation" class="acad-input" placeholder="List articles, presentations, or materials acknowledging TERECONET support..." />
+          </div>
+          <button @click="submitFinalReport()" :disabled="busy" class="btn-navy text-xs">Submit Final Grant Report &amp; Webinar Details</button>
+        </div>
+
+        <div class="acad-panel-ice p-4 text-xs text-slate-800">
+          <strong class="text-[#00205B]">Double-Blind Review Rule:</strong>
+          Part A (Investigator Details) and Part F (Bank Account Details) are strictly confidential and hidden from peer reviewers.
+          <strong>Do NOT mention your name or specific institution name in Parts B–E</strong> (e.g., write <em>"a private language center in Da Nang"</em> rather than naming your institution).
+        </div>
+
+        <!-- PART A -->
+        <div class="acad-card p-6 space-y-4">
+          <div class="flex items-center justify-between tereconet-section-title">
+            <h3 class="text-base">Part A: Principal Investigator &amp; Team (Hidden from Reviewers)</h3>
+            <button @click="openProfileModal()" class="text-xs text-blue-700 font-medium underline">Edit PI Profile / Proof</button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs acad-card-subtle p-3.5">
+            <div><span class="text-slate-500 block">Principal Investigator</span><strong x-text="user?.fullName || 'Not set'"></strong></div>
+            <div><span class="text-slate-500 block">Affiliation</span><strong x-text="user?.affiliation || 'Not set'"></strong></div>
+            <div><span class="text-slate-500 block">TERECONET Status</span><strong x-text="user?.affiliateCategory || 'Not set'"></strong></div>
+            <div><span class="text-slate-500 block">Proof Uploaded</span><strong x-text="user?.hasProofFile ? user.proofFilename : 'Missing!'"></strong></div>
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between mb-2">
+              <label class="text-xs font-semibold text-slate-700">Co-Investigators (Optional — Need Not Be TERECONET Affiliates)</label>
+              <button x-show="isAppEditable()" @click="addCoInvestigator()" type="button" class="btn-ice text-xs py-1 px-2.5">+ Add Co-Investigator</button>
+            </div>
+            <template x-for="(co, idx) in appForm.coInvestigators" :key="idx">
+              <div class="grid grid-cols-1 sm:grid-cols-5 gap-2 mb-2">
+                <input type="text" x-model="co.name" :disabled="!isAppEditable()" class="acad-input" placeholder="Full Name" />
+                <input type="text" x-model="co.affiliation" :disabled="!isAppEditable()" class="acad-input" placeholder="School / University" />
+                <input type="email" x-model="co.email" :disabled="!isAppEditable()" class="acad-input" placeholder="Email Address" />
+                <input type="text" x-model="co.phone" :disabled="!isAppEditable()" class="acad-input" placeholder="Phone" />
+                <div class="flex gap-1">
+                  <input type="text" x-model="co.role" :disabled="!isAppEditable()" class="acad-input" placeholder="Role" />
+                  <button x-show="isAppEditable()" @click="appForm.coInvestigators.splice(idx, 1)" type="button" class="btn-secondary px-2.5 text-xs">&times;</button>
+                </div>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <!-- PART B -->
+        <div class="acad-card p-6 space-y-4">
+          <h3 class="text-base tereconet-section-title">Part B: Research Proposal &amp; Expected Outputs (Double-Blind)</h3>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div class="sm:col-span-2">
+              <div class="flex justify-between text-xs font-semibold text-slate-700 mb-1">
+                <span>Project Title (Max 15 words) *</span>
+                <span class="font-mono-code" :class="wordCount(appForm.projectTitle) > 15 ? 'text-red-700 font-bold' : 'text-slate-500'"
+                      x-text="wordCount(appForm.projectTitle) + ' / 15 words'"></span>
+              </div>
+              <input type="text" x-model="appForm.projectTitle" :disabled="!isAppEditable()" class="acad-input" placeholder="Concise study title..." />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Priority Focus Area *</label>
+              <select x-model="appForm.focusArea" :disabled="!isAppEditable()" class="acad-input">
+                <option value="">-- Select Focus Area --</option>
+                <template x-for="fa in config.FOCUS_AREAS" :key="fa">
+                  <option :value="fa" x-text="fa"></option>
+                </template>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <div class="flex justify-between text-xs font-semibold text-slate-700 mb-1">
+              <span>Context, Rationale &amp; Justification of Significance (~300 words) *</span>
+              <span class="font-mono-code text-slate-500" x-text="wordCount(appForm.proposal.rationale) + ' words'"></span>
+            </div>
+            <textarea x-model="appForm.proposal.rationale" :disabled="!isAppEditable()" rows="5" class="acad-input"
+                      placeholder="Explain the background, why this topic matters in the Vietnamese educational context, and the theoretical/practical gap addressed..."></textarea>
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Specific Research Questions / Objectives *</label>
+            <textarea x-model="appForm.proposal.researchQuestions" :disabled="!isAppEditable()" rows="3" class="acad-input"
+                      placeholder="1. ...&#10;2. ..."></textarea>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Methodology 1: Participants &amp; Sampling *</label>
+              <textarea x-model="appForm.proposal.participants" :disabled="!isAppEditable()" rows="4" class="acad-input"
+                        placeholder="Who are they, approximate sample size, and anonymized setting/recruitment?"></textarea>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Methodology 2: Data Collection Instruments *</label>
+              <textarea x-model="appForm.proposal.instruments" :disabled="!isAppEditable()" rows="4" class="acad-input"
+                        placeholder="Surveys, interview guides, classroom observation protocols, reflective journals, etc."></textarea>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Methodology 3: Procedure &amp; Data Analysis *</label>
+              <textarea x-model="appForm.proposal.procedure" :disabled="!isAppEditable()" rows="4" class="acad-input"
+                        placeholder="Step-by-step data collection and qualitative/quantitative analysis plan..."></textarea>
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Expected Pedagogical / Policy Implications &amp; Community Impact *</label>
+            <textarea x-model="appForm.proposal.implications" :disabled="!isAppEditable()" rows="3" class="acad-input"
+                      placeholder="How will findings bridge theory and classroom practice for teachers, learners, or the Vietnamese TESOL community?"></textarea>
+          </div>
+
+          <div class="p-4 acad-card-subtle space-y-3">
+            <label class="block text-xs font-bold text-[#00205B]">Expected Research Outputs *</label>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+              <template x-for="outOpt in config.EXPECTED_OUTPUT_OPTIONS" :key="outOpt">
+                <label class="flex items-center gap-2 cursor-pointer">
+                  <input type="checkbox" :value="outOpt" x-model="appForm.proposal.expectedOutputs" :disabled="!isAppEditable()" />
+                  <span x-text="outOpt"></span>
+                </label>
+              </template>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Target Venues, Dissemination Plan &amp; Output Details *</label>
+              <textarea x-model="appForm.proposal.outputsDetail" :disabled="!isAppEditable()" rows="2" class="acad-input"
+                        placeholder="Describe intended journal/volume/conference targets, open-access classroom resources, and TERECONET webinar topic..."></textarea>
+            </div>
+          </div>
+        </div>
+
+        <!-- PART C (EVERGREEN TIMELINE — NO FIXED YEAR HARDCODING) -->
+        <div class="acad-card p-6 space-y-3">
+          <div class="flex items-center justify-between tereconet-section-title">
+            <h3 class="text-base">Part C: Project Timeline (6–12 Months from Award Approval)</h3>
+            <button x-show="isAppEditable()" @click="addTimelineRow()" type="button" class="btn-ice text-xs py-1 px-2.5">+ Add Phase</button>
+          </div>
+          <template x-for="(row, idx) in appForm.timeline" :key="idx">
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+              <div class="sm:col-span-3">
+                <input type="text" x-model="row.phase" :disabled="!isAppEditable()" class="acad-input" placeholder="Phase (e.g., Months 1–2)" />
+              </div>
+              <div class="sm:col-span-6">
+                <input type="text" x-model="row.activity" :disabled="!isAppEditable()" class="acad-input" placeholder="Key Activities (Design, Data Collection, Analysis, Webinar)" />
+              </div>
+              <div class="sm:col-span-3 flex gap-1">
+                <input type="text" x-model="row.estimatedDates" :disabled="!isAppEditable()" class="acad-input" placeholder="e.g., Months 1–3" />
+                <button x-show="isAppEditable() && appForm.timeline.length > 1" @click="appForm.timeline.splice(idx, 1)" type="button" class="btn-secondary px-2.5 text-xs">&times;</button>
+              </div>
+            </div>
+          </template>
+        </div>
+
+        <!-- PART D: BUDGET -->
+        <div class="acad-card p-6 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2 tereconet-section-title">
+            <div>
+              <h3 class="text-base">Part D: Budget Plan &amp; Justification</h3>
+              <p class="text-xs font-normal text-slate-500 mt-0.5">Allowed: Participant incentives, printing/photocopying, academic books. Disallowed: Salaries, hardware, unjustified personal travel.</p>
+            </div>
+            <button x-show="isAppEditable()" @click="addBudgetRow()" type="button" class="btn-ice text-xs py-1 px-2.5">+ Add Expense Line</button>
+          </div>
+
+          <div class="space-y-2.5">
+            <template x-for="(b, idx) in appForm.budgetItems" :key="idx">
+              <div class="p-3.5 acad-card-subtle grid grid-cols-1 sm:grid-cols-12 gap-2 items-start">
+                <div class="sm:col-span-3">
+                  <label class="text-[11px] font-semibold text-slate-500">Category</label>
+                  <select x-model="b.category" :disabled="!isAppEditable()" class="acad-input text-xs">
+                    <template x-for="cat in config.BUDGET_CATEGORIES" :key="cat">
+                      <option :value="cat" x-text="cat"></option>
+                    </template>
+                  </select>
+                </div>
+                <div class="sm:col-span-3">
+                  <label class="text-[11px] font-semibold text-slate-500">Item Description *</label>
+                  <input type="text" x-model="b.item" :disabled="!isAppEditable()" class="acad-input text-xs" placeholder="e.g., Interviewee coffee vouchers" />
+                </div>
+                <div class="sm:col-span-1">
+                  <label class="text-[11px] font-semibold text-slate-500">Qty *</label>
+                  <input type="number" min="1" x-model.number="b.qty" :disabled="!isAppEditable()" class="acad-input text-xs font-mono-code" />
+                </div>
+                <div class="sm:col-span-2">
+                  <label class="text-[11px] font-semibold text-slate-500">Unit Cost (VND) *</label>
+                  <input type="number" min="0" step="1000" x-model.number="b.unitCostVND" :disabled="!isAppEditable()" class="acad-input text-xs font-mono-code" />
+                </div>
+                <div class="sm:col-span-3">
+                  <label class="text-[11px] font-semibold text-slate-500">Line Total</label>
+                  <div class="flex items-center justify-between gap-1">
+                    <div class="acad-input bg-white font-mono-code text-xs font-bold" x-text="formatVND((Number(b.qty)||0) * (Number(b.unitCostVND)||0)) + ' VND'"></div>
+                    <button x-show="isAppEditable() && appForm.budgetItems.length > 1" @click="appForm.budgetItems.splice(idx, 1)" type="button" class="btn-secondary px-2.5 py-1.5 text-xs">&times;</button>
+                  </div>
+                </div>
+                <div class="sm:col-span-12">
+                  <input type="text" x-model="b.justification" :disabled="!isAppEditable()" class="acad-input text-xs" placeholder="Justification: Why is this expense essential for your research activities? *" />
+                </div>
+              </div>
+            </template>
+          </div>
+
+          <div class="p-3.5 acad-panel-ice flex flex-wrap items-center justify-between gap-2">
+            <span class="text-xs font-bold text-[#00205B]">Total Requested Grant Funding</span>
+            <span class="font-mono-code text-base font-bold"
+                  :class="computedBudgetTotal() > (appForm.maxGrantVND || 2000000) ? 'text-red-700' : 'text-[#00205B]'"
+                  x-text="formatVND(computedBudgetTotal()) + ' / ' + formatVND(appForm.maxGrantVND || 2000000) + ' VND'"></span>
+          </div>
+        </div>
+
+        <!-- PART E: ETHICS -->
+        <div class="acad-card p-6 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 tereconet-section-title">
+            <div>
+              <h3 class="text-base">Part E: Ethical Considerations (BERA Guidelines)</h3>
+              <p class="text-xs font-normal text-slate-500 mt-0.5">Outline how participant rights, voluntary informed consent, anonymity, and secure storage will be upheld.</p>
+            </div>
+            <button @click="showConsentModal = true" type="button" class="btn-ice text-xs">Printable Consent Template</button>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">A. Voluntary Informed Consent *</label>
+              <textarea x-model="appForm.ethics.informedConsent" :disabled="!isAppEditable()" rows="4" class="acad-input"
+                        placeholder="How will participants be informed in plain language and give consent with the right to withdraw?"></textarea>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">B. Anonymity, Confidentiality &amp; Storage *</label>
+              <textarea x-model="appForm.ethics.anonymityStorage" :disabled="!isAppEditable()" rows="4" class="acad-input"
+                        placeholder="Pseudonyms, de-identification, and password-protected storage..."></textarea>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">C. Potential Risks &amp; Mitigation *</label>
+              <textarea x-model="appForm.ethics.riskManagement" :disabled="!isAppEditable()" rows="4" class="acad-input"
+                        placeholder="Any emotional, workload, or power-relation risks and how mitigated?"></textarea>
+            </div>
+          </div>
+        </div>
+
+        <!-- PART F: UPFRONT BANK DETAILS (ADMIN-ONLY) -->
+        <div class="acad-card p-6 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 tereconet-section-title">
+            <div>
+              <h3 class="text-base">Part F: Grant Disbursement Bank Account Details (Admin-Only)</h3>
+              <p class="text-xs font-normal text-slate-500 mt-0.5">Required upfront for single-tranche disbursement upon approval. <strong>Visible exclusively to the Grant Lead</strong>—never shown to reviewers or board coordinators.</p>
+            </div>
+            <button x-show="!isAppEditable() && !['FUNDED_ACTIVE','REPORT_SUBMITTED','GRANT_COMPLETED'].includes(appForm.fundingStatus)"
+                    @click="saveUpdatedBankOnly()" type="button" class="btn-secondary text-xs">Update Bank Details</button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Bank Name *</label>
+              <input list="vn-banks-list" x-model="appForm.bankDetails.bankName"
+                     :disabled="['FUNDED_ACTIVE','REPORT_SUBMITTED','GRANT_COMPLETED'].includes(appForm.fundingStatus)"
+                     class="acad-input" placeholder="e.g., Vietcombank" />
+              <datalist id="vn-banks-list">
+                <template x-for="bk in config.COMMON_VN_BANKS" :key="bk"><option :value="bk"></option></template>
+              </datalist>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Branch / City (Optional)</label>
+              <input type="text" x-model="appForm.bankDetails.branch"
+                     :disabled="['FUNDED_ACTIVE','REPORT_SUBMITTED','GRANT_COMPLETED'].includes(appForm.fundingStatus)"
+                     class="acad-input" placeholder="e.g., Ho Chi Minh City" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Account Holder Name (UPPERCASE) *</label>
+              <input type="text" x-model="appForm.bankDetails.accountHolder"
+                     :disabled="['FUNDED_ACTIVE','REPORT_SUBMITTED','GRANT_COMPLETED'].includes(appForm.fundingStatus)"
+                     class="acad-input uppercase font-mono-code" placeholder="NGUYEN VAN A" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Account Number *</label>
+              <input type="text" x-model="appForm.bankDetails.accountNumber"
+                     :disabled="['FUNDED_ACTIVE','REPORT_SUBMITTED','GRANT_COMPLETED'].includes(appForm.fundingStatus)"
+                     class="acad-input font-mono-code" placeholder="007100..." />
+            </div>
+          </div>
+        </div>
+
+        <!-- PART G: EVERGREEN DECLARATIONS -->
+        <div class="acad-card p-6 space-y-3">
+          <h3 class="text-base tereconet-section-title">Part G: Applicant Declarations</h3>
+          <label class="flex items-start gap-2.5 text-xs sm:text-sm text-slate-700 cursor-pointer">
+            <input type="checkbox" x-model="appForm.declarations.isAffiliate" :disabled="!isAppEditable()" class="mt-1" />
+            <span>I confirm that I am an eligible TERECONET Affiliate (Core Member, Affiliate, TESS Alumni, or Research Group Member) and that all information provided is accurate.</span>
+          </label>
+          <label class="flex items-start gap-2.5 text-xs sm:text-sm text-slate-700 cursor-pointer">
+            <input type="checkbox" x-model="appForm.declarations.isBlinded" :disabled="!isAppEditable()" class="mt-1" />
+            <span>I have checked Parts B–E to ensure no author names or identifying institutional names appear in the blinded proposal text.</span>
+          </label>
+          <label class="flex items-start gap-2.5 text-xs sm:text-sm text-slate-700 cursor-pointer">
+            <input type="checkbox" x-model="appForm.declarations.agreeWebinar" :disabled="!isAppEditable()" class="mt-1" />
+            <span>If awarded, I commit to completing the study within one (1) year of award approval and presenting the findings at a TERECONET webinar or seminar.</span>
+          </label>
+          <label class="flex items-start gap-2.5 text-xs sm:text-sm text-slate-700 cursor-pointer">
+            <input type="checkbox" x-model="appForm.declarations.agreeAcknowledgement" :disabled="!isAppEditable()" class="mt-1" />
+            <span>I agree to formally acknowledge TERECONET support in all resulting publications, conference presentations, and reports (<em>“This research was supported by the TESS Research Grant awarded by the TESOL Research Collaboration Network (TERECONET).”</em>).</span>
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- VIEW 3: DOUBLE-BLIND REVIEWER 20-POINT SCORING WORKSPACE           -->
+    <!-- ================================================================== -->
+    <section x-show="activeTab === 'MY_REVIEWS'" x-cloak class="space-y-6">
+      <div x-show="!user && activeReviewToken" class="acad-panel-ice p-4 flex flex-wrap items-center justify-between gap-3">
+        <div class="text-xs sm:text-sm text-slate-800">
+          <strong>Invited Reviewer Access Active:</strong> Complete your review directly below, or optionally sign in with Google to link all TERECONET review assignments to your account.
+        </div>
+        <button @click="openSignInModal()" class="btn-secondary text-xs">Link Google Account</button>
+      </div>
+
+      <div x-show="!activeReview" class="space-y-4">
+        <h2 class="text-xl tereconet-section-title">My Assigned Double-Blind Reviews</h2>
+        <div x-show="myReviews.length === 0" class="acad-card p-8 text-center text-sm text-slate-500">No review assignments linked to this account yet.</div>
+        <div class="space-y-3">
+          <template x-for="r in myReviews" :key="r.reviewId">
+            <div class="acad-card p-5 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="font-mono-code font-bold text-sm text-[#00205B]" x-text="r.appId + ' (v' + r.version + ')'"></span>
+                  <span class="status-badge badge-royal" x-text="r.status"></span>
+                  <span class="text-xs font-mono-code text-slate-500" x-text="'Due: ' + (formatCleanDate(r.reviewDueDate) || 'Rolling')"></span>
+                </div>
+                <div class="text-sm font-bold text-slate-900 mt-1" x-text="r.blindedApplication?.projectTitle"></div>
+              </div>
+              <button @click="openReviewWorkspace(r)" class="btn-primary text-xs">Open Review Workspace &rarr;</button>
+            </div>
+          </template>
+        </div>
+      </div>
+
+      <div x-show="activeReview" class="space-y-6">
+        <div class="flex items-center justify-between">
+          <button x-show="myReviews.length > 0" @click="activeReview = null" class="text-xs text-blue-700 font-semibold underline">&larr; Back to My Reviews</button>
+          <span class="status-badge badge-navy" x-text="'Double-Blind Review • ' + (activeReview?.appId || '') + ' (v' + (activeReview?.version || 1) + ')'"></span>
+        </div>
+
+        <div class="acad-card p-6 space-y-4">
+          <h3 class="text-base tereconet-section-title">Reviewer Confirmation &amp; Invitation Status</h3>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Your Official Name *</label>
+              <input type="text" x-model="reviewForm.reviewerName" :disabled="activeReview?.status === 'SUBMITTED'" class="acad-input" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Your Institution / Affiliation *</label>
+              <input type="text" x-model="reviewForm.reviewerAffiliation" :disabled="activeReview?.status === 'SUBMITTED'" class="acad-input" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Review Target Deadline</label>
+              <div class="acad-input bg-slate-50 font-mono-code" x-text="formatCleanDate(activeReview?.reviewDueDate) || 'Rolling'"></div>
+            </div>
+          </div>
+
+          <div x-show="activeReview?.status === 'INVITED'" class="p-4 acad-panel-ice space-y-3">
+            <div class="text-sm font-semibold text-[#00205B]">Would you like to accept this double-blind review invitation?</div>
+            <div class="flex flex-wrap items-center gap-3">
+              <button @click="respondInvite('ACCEPT')" :disabled="busy" class="btn-primary text-xs">Accept Invitation &amp; Begin Review</button>
+              <input type="text" x-model="reviewForm.declineReason" class="acad-input max-w-sm text-xs" placeholder="Optional note or alternative reviewer suggestion if declining..." />
+              <button @click="respondInvite('DECLINE')" :disabled="busy" class="btn-secondary text-xs">Decline Invitation</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Blinded Proposal Reader -->
+        <div x-show="activeReview?.blindedApplication" class="acad-card p-6 space-y-4">
+          <div class="tereconet-section-title">
+            <div class="text-xs font-semibold text-blue-700" x-text="activeReview?.blindedApplication?.focusArea"></div>
+            <h2 class="text-xl font-bold text-[#00205B] mt-0.5" x-text="activeReview?.blindedApplication?.projectTitle"></h2>
+          </div>
+
+          <div x-show="activeReview?.blindedApplication?.revisionNote" class="acad-panel-ice p-4 text-sm">
+            <strong class="block text-xs uppercase text-[#00205B] mb-1">Applicant's Response to Prior Round Reviews:</strong>
+            <div class="whitespace-pre-line" x-text="activeReview?.blindedApplication?.revisionNote"></div>
+          </div>
+
+          <div class="space-y-4 text-sm text-slate-800 leading-relaxed">
+            <div><strong class="block text-xs uppercase text-slate-500">1. Context, Rationale &amp; Significance</strong><div class="mt-1 whitespace-pre-line acad-card-subtle p-3.5" x-text="activeReview?.blindedApplication?.proposal?.rationale"></div></div>
+            <div><strong class="block text-xs uppercase text-slate-500">2. Research Questions / Objectives</strong><div class="mt-1 whitespace-pre-line acad-card-subtle p-3.5" x-text="activeReview?.blindedApplication?.proposal?.researchQuestions"></div></div>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div><strong class="block text-xs uppercase text-slate-500">Participants</strong><div class="mt-1 whitespace-pre-line acad-card-subtle p-3 text-xs" x-text="activeReview?.blindedApplication?.proposal?.participants"></div></div>
+              <div><strong class="block text-xs uppercase text-slate-500">Instruments</strong><div class="mt-1 whitespace-pre-line acad-card-subtle p-3 text-xs" x-text="activeReview?.blindedApplication?.proposal?.instruments"></div></div>
+              <div><strong class="block text-xs uppercase text-slate-500">Procedure &amp; Analysis</strong><div class="mt-1 whitespace-pre-line acad-card-subtle p-3 text-xs" x-text="activeReview?.blindedApplication?.proposal?.procedure"></div></div>
+            </div>
+            <div><strong class="block text-xs uppercase text-slate-500">3. Expected Implications &amp; Expected Research Outputs</strong>
+              <div class="mt-1 acad-card-subtle p-3.5 space-y-2">
+                <div class="whitespace-pre-line" x-text="activeReview?.blindedApplication?.proposal?.implications"></div>
+                <div class="text-xs text-[#00205B] font-semibold" x-text="'Planned Outputs: ' + ((activeReview?.blindedApplication?.proposal?.expectedOutputs || []).join(' • '))"></div>
+                <div class="text-xs text-slate-700" x-text="activeReview?.blindedApplication?.proposal?.outputsDetail"></div>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div>
+                <strong class="block text-xs uppercase text-slate-500 mb-1">4. Proposed Timeline</strong>
+                <div class="acad-card overflow-hidden">
+                  <table class="acad-table">
+                    <thead><tr><th>Phase</th><th>Activity</th><th>Dates</th></tr></thead>
+                    <tbody>
+                      <template x-for="(t, i) in (activeReview?.blindedApplication?.timeline || [])" :key="i">
+                        <tr><td x-text="t.phase"></td><td x-text="t.activity"></td><td class="font-mono-code text-xs" x-text="t.estimatedDates"></td></tr>
+                      </template>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+              <div>
+                <strong class="block text-xs uppercase text-slate-500 mb-1" x-text="'5. Budget Plan (Total: ' + formatVND(activeReview?.blindedApplication?.requestedAmountVND) + ' VND)'"></strong>
+                <div class="acad-card overflow-hidden">
+                  <table class="acad-table">
+                    <thead><tr><th>Item &amp; Justification</th><th>Cost (VND)</th></tr></thead>
+                    <tbody>
+                      <template x-for="(b, i) in (activeReview?.blindedApplication?.budgetItems || [])" :key="i">
+                        <tr>
+                          <td><strong x-text="b.item"></strong> (<span x-text="b.category"></span>)<div class="text-xs text-slate-500" x-text="b.justification"></div></td>
+                          <td class="font-mono-code text-xs whitespace-nowrap" x-text="formatVND(b.totalVND)"></td>
+                        </tr>
+                      </template>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <strong class="block text-xs uppercase text-slate-500 mb-1">6. BERA Ethical Safeguards</strong>
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                <div class="p-3 acad-card-subtle"><strong>Informed Consent:</strong><div class="mt-1 whitespace-pre-line" x-text="activeReview?.blindedApplication?.ethics?.informedConsent"></div></div>
+                <div class="p-3 acad-card-subtle"><strong>Anonymity &amp; Storage:</strong><div class="mt-1 whitespace-pre-line" x-text="activeReview?.blindedApplication?.ethics?.anonymityStorage"></div></div>
+                <div class="p-3 acad-card-subtle"><strong>Risk Management:</strong><div class="mt-1 whitespace-pre-line" x-text="activeReview?.blindedApplication?.ethics?.riskManagement"></div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 20-Point Evaluation Rubric -->
+        <div x-show="['ACCEPTED','SUBMITTED'].includes(activeReview?.status)" class="acad-card p-6 space-y-5">
+          <div class="flex flex-wrap items-center justify-between gap-2 tereconet-section-title">
+            <div>
+              <h3 class="text-lg">Developmental Evaluation &amp; 20-Point Scoring Form</h3>
+              <p class="text-xs font-normal text-slate-500">Scale: 1 = Poor | 2 = Fair | 3 = Satisfactory | 4 = Good | 5 = Excellent</p>
+            </div>
+            <div class="acad-panel-ice px-3.5 py-1.5 font-mono-code font-bold text-sm text-[#00205B]"
+                 x-text="'TOTAL SCORE: ' + computedReviewScore() + ' / 20'"></div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 acad-card-subtle p-3.5 text-xs">
+            <div><label class="font-semibold block mb-1">TESOL Vietnam Scope?</label><select x-model="reviewForm.compliance.scopeMet" :disabled="activeReview?.status === 'SUBMITTED'" class="acad-input text-xs"><option value="YES">Yes</option><option value="NEEDS_REVISION">Needs Revision</option><option value="NO">No</option></select></div>
+            <div><label class="font-semibold block mb-1">Timeline Feasible (&le;12m)?</label><select x-model="reviewForm.compliance.timelineMet" :disabled="activeReview?.status === 'SUBMITTED'" class="acad-input text-xs"><option value="YES">Yes</option><option value="NEEDS_REVISION">Needs Revision</option><option value="NO">No</option></select></div>
+            <div><label class="font-semibold block mb-1">Expenses Eligible (&le;2M)?</label><select x-model="reviewForm.compliance.budgetEligible" :disabled="activeReview?.status === 'SUBMITTED'" class="acad-input text-xs"><option value="YES">Yes</option><option value="NEEDS_REVISION">Needs Revision</option><option value="NO">No</option></select></div>
+            <div><label class="font-semibold block mb-1">BERA Ethics Adequate?</label><select x-model="reviewForm.compliance.beraEthicsMet" :disabled="activeReview?.status === 'SUBMITTED'" class="acad-input text-xs"><option value="YES">Yes</option><option value="NEEDS_REVISION">Needs Revision</option><option value="NO">No</option></select></div>
+          </div>
+
+          <div class="space-y-4">
+            <div class="p-4 acad-card-subtle space-y-2">
+              <div class="flex flex-wrap justify-between items-center gap-2">
+                <label class="text-sm font-bold text-[#00205B]">1. Justification of Significance (1–5) *</label>
+                <select x-model.number="reviewForm.scores.significance" :disabled="activeReview?.status === 'SUBMITTED'" class="acad-input w-40 font-mono-code">
+                  <option :value="5">5 — Excellent</option><option :value="4">4 — Good</option><option :value="3">3 — Satisfactory</option><option :value="2">2 — Fair</option><option :value="1">1 — Poor</option>
+                </select>
+              </div>
+              <textarea x-model="reviewForm.scores.significanceNote" :disabled="activeReview?.status === 'SUBMITTED'" rows="2" class="acad-input" placeholder="Comments on contextual relevance in Vietnam and scholarly/practical rationale... *"></textarea>
+            </div>
+
+            <div class="p-4 acad-card-subtle space-y-2">
+              <div class="flex flex-wrap justify-between items-center gap-2">
+                <label class="text-sm font-bold text-[#00205B]">2. Methodological Rigour &amp; Ethical Soundness (1–5) *</label>
+                <select x-model.number="reviewForm.scores.rigour" :disabled="activeReview?.status === 'SUBMITTED'" class="acad-input w-40 font-mono-code">
+                  <option :value="5">5 — Excellent</option><option :value="4">4 — Good</option><option :value="3">3 — Satisfactory</option><option :value="2">2 — Fair</option><option :value="1">1 — Poor</option>
+                </select>
+              </div>
+              <textarea x-model="reviewForm.scores.rigourNote" :disabled="activeReview?.status === 'SUBMITTED'" rows="2" class="acad-input" placeholder="Comments on research questions, participants, instruments, analysis, timeline, and BERA ethics... *"></textarea>
+            </div>
+
+            <div class="p-4 acad-card-subtle space-y-2">
+              <div class="flex flex-wrap justify-between items-center gap-2">
+                <label class="text-sm font-bold text-[#00205B]">3. Impact &amp; Expected Research Outputs (1–5) *</label>
+                <select x-model.number="reviewForm.scores.impactOutputs" :disabled="activeReview?.status === 'SUBMITTED'" class="acad-input w-40 font-mono-code">
+                  <option :value="5">5 — Excellent</option><option :value="4">4 — Good</option><option :value="3">3 — Satisfactory</option><option :value="2">2 — Fair</option><option :value="1">1 — Poor</option>
+                </select>
+              </div>
+              <textarea x-model="reviewForm.scores.impactOutputsNote" :disabled="activeReview?.status === 'SUBMITTED'" rows="2" class="acad-input" placeholder="Comments on classroom/policy value, teacher development impact, and feasibility of expected outputs... *"></textarea>
+            </div>
+
+            <div class="p-4 acad-card-subtle space-y-2">
+              <div class="flex flex-wrap justify-between items-center gap-2">
+                <label class="text-sm font-bold text-[#00205B]">4. Budget Justification (1–5) *</label>
+                <select x-model.number="reviewForm.scores.budget" :disabled="activeReview?.status === 'SUBMITTED'" class="acad-input w-40 font-mono-code">
+                  <option :value="5">5 — Excellent</option><option :value="4">4 — Good</option><option :value="3">3 — Satisfactory</option><option :value="2">2 — Fair</option><option :value="1">1 — Poor</option>
+                </select>
+              </div>
+              <textarea x-model="reviewForm.scores.budgetNote" :disabled="activeReview?.status === 'SUBMITTED'" rows="2" class="acad-input" placeholder="Comments on proportionality, eligibility, and clarity of requested expenses... *"></textarea>
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Overall Funding Recommendation *</label>
+            <select x-model="reviewForm.recommendation" :disabled="activeReview?.status === 'SUBMITTED'" class="acad-input max-w-md font-semibold">
+              <option value="">-- Select Recommendation --</option>
+              <option value="APPROVE">Approve for Funding (As Submitted)</option>
+              <option value="APPROVE_MINOR_REVISIONS">Approve with Minor Revisions</option>
+              <option value="REVISE_AND_RESUBMIT">Revise and Resubmit</option>
+              <option value="REJECT">Do Not Recommend for Funding</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Summary of Strengths &amp; Constructive Developmental Feedback (Shared Anonymously with Applicant) *</label>
+            <textarea x-model="reviewForm.commentsToApplicant" :disabled="activeReview?.status === 'SUBMITTED'" rows="5" class="acad-input"
+                      placeholder="Provide supportive, actionable suggestions to help this teacher-researcher strengthen their study..."></textarea>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Confidential Comments to TERECONET Grant Lead / Committee (Optional — Never Shared with Applicant)</label>
+            <textarea x-model="reviewForm.commentsToCommittee" :disabled="activeReview?.status === 'SUBMITTED'" rows="3" class="acad-input"
+                      placeholder="Any confidential notes on budget adjustments, ethics conditions, or funding priority..."></textarea>
+          </div>
+
+          <div x-show="activeReview?.status !== 'SUBMITTED'" class="pt-2">
+            <button @click="submitCompletedReview()" :disabled="busy" class="btn-primary">Submit Final Scored Review</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- VIEW 4: GLOBAL ADMIN & ADVISORY BOARD MANAGEMENT HUB               -->
+    <!-- ================================================================== -->
+    <section x-show="activeTab === 'MANAGER_HUB'" x-cloak class="space-y-6">
+
+      <!-- Sub-Navigation Bar (Now with Email Templates!) -->
+      <div class="acad-card p-3.5 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap gap-2">
+          <button @click="managerSubTab = 'APPLICATIONS'" :class="managerSubTab === 'APPLICATIONS' ? 'btn-navy text-xs' : 'btn-secondary text-xs'">
+            Applications &amp; Funding (<span x-text="managedApplications.length"></span>)
+          </button>
+          <button x-show="user?.isGlobalAdmin" @click="managerSubTab = 'BATCHES'" :class="managerSubTab === 'BATCHES' ? 'btn-navy text-xs' : 'btn-secondary text-xs'">
+            Funding Batches (<span x-text="managedBatches.length"></span>)
+          </button>
+          <button x-show="user?.isGlobalAdmin" @click="openEmailTemplatesTab()" :class="managerSubTab === 'TEMPLATES' ? 'btn-navy text-xs' : 'btn-secondary text-xs'">
+            Email Templates (<span x-text="(adminConsole?.emailTemplates || []).length"></span>)
+          </button>
+          <button x-show="user?.isGlobalAdmin" @click="managerSubTab = 'USERS'" :class="managerSubTab === 'USERS' ? 'btn-navy text-xs' : 'btn-secondary text-xs'">
+            Users &amp; Coordinators
+          </button>
+          <button x-show="user?.isGlobalAdmin" @click="managerSubTab = 'SETTINGS'" :class="managerSubTab === 'SETTINGS' ? 'btn-navy text-xs' : 'btn-secondary text-xs'">
+            Settings &amp; Audit Log
+          </button>
+        </div>
+        <div x-show="adminConsole" class="text-xs font-mono-code text-slate-500">
+          MailApp Quota Today: <strong class="text-[#00205B]" x-text="adminConsole?.remainingEmailQuota"></strong>
+        </div>
+      </div>
+
+      <!-- Live Batch Budget Cards -->
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4" x-show="managedBatches.length > 0 && managerSubTab === 'APPLICATIONS'">
+        <template x-for="mb in managedBatches" :key="mb.batchId">
+          <div class="acad-card p-4">
+            <div class="flex items-center justify-between">
+              <span class="font-mono-code text-xs font-bold text-[#00205B]" x-text="mb.batchCode"></span>
+              <span class="status-badge" :class="mb.intakeMode === 'OPEN_ROLLING' ? 'badge-open' : 'badge-ice'" x-text="mb.intakeMode"></span>
+            </div>
+            <div class="text-sm font-bold text-slate-900 mt-1" x-text="mb.title"></div>
+            <div class="mt-3 pt-2.5 border-t border-slate-100 grid grid-cols-3 gap-2 text-xs font-mono-code">
+              <div><span class="text-slate-400 block text-[10px]">POOL</span><strong x-text="formatVND(mb.totalPoolVND)"></strong></div>
+              <div><span class="text-slate-400 block text-[10px]">APPROVED</span><strong class="text-blue-700" x-text="formatVND(mb.committedVND)"></strong></div>
+              <div><span class="text-slate-400 block text-[10px]">DISBURSED</span><strong class="text-slate-900" x-text="formatVND(mb.disbursedVND)"></strong></div>
+            </div>
+          </div>
+        </template>
+      </div>
+
+      <!-- SUB-TAB 1: APPLICATIONS, REVIEWS, DECISIONS & DISBURSEMENT -->
+      <div x-show="managerSubTab === 'APPLICATIONS'" class="space-y-4">
+        <div x-show="!selectedManagedApp" class="acad-card overflow-x-auto">
+          <table class="acad-table">
+            <thead>
+              <tr>
+                <th>App ID</th>
+                <th>Project Title &amp; PI</th>
+                <th>Requested / Approved</th>
+                <th>Reviews</th>
+                <th>Status</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr x-show="managedApplications.length === 0">
+                <td colspan="6" class="text-center py-8 text-slate-500">No submitted applications yet.</td>
+              </tr>
+              <template x-for="ma in managedApplications" :key="ma.appId">
+                <tr>
+                  <td class="font-mono-code font-bold text-[#00205B] whitespace-nowrap" x-text="ma.appId + ' (v' + ma.currentVersion + ')'"></td>
+                  <td>
+                    <div class="font-semibold text-slate-900" x-text="ma.projectTitle"></div>
+                    <div class="text-xs text-slate-500" x-text="ma.coiLocked ? '[COI LOCKED — INVESTIGATOR]' : ((ma.piSnapshot?.fullName || ma.piEmail) + ' • ' + (ma.piSnapshot?.affiliateCategory || ''))"></div>
+                  </td>
+                  <td class="font-mono-code text-xs whitespace-nowrap">
+                    <div>Req: <span x-text="formatVND(ma.requestedAmountVND)"></span></div>
+                    <div x-show="ma.approvedAmountVND > 0" class="text-blue-700 font-bold">App: <span x-text="formatVND(ma.approvedAmountVND)"></span></div>
+                  </td>
+                  <td class="text-xs">
+                    <span x-show="ma.coiLocked" class="status-badge badge-slate-dark">COI LOCKED</span>
+                    <template x-if="!ma.coiLocked">
+                      <div class="space-y-1">
+                        <template x-for="rv in ma.reviews" :key="rv.reviewId">
+                          <div>
+                            <span class="font-mono-code" x-text="rv.reviewerSlot + ':'"></span>
+                            <span class="status-badge" :class="rv.isOverdue ? 'badge-slate-dark' : 'badge-ice'"
+                                  x-text="rv.status + (rv.scores?.totalScore ? ' (' + rv.scores.totalScore + '/20)' : '') + (rv.isOverdue ? ' OVERDUE' : '')"></span>
+                          </div>
+                        </template>
+                        <span x-show="ma.reviews.length === 0" class="text-slate-400">No reviewers yet</span>
+                      </div>
+                    </template>
+                  </td>
+                  <td class="space-y-1">
+                    <span class="status-badge badge-royal" x-text="ma.appStatus"></span>
+                    <span x-show="ma.fundingStatus && ma.fundingStatus !== 'NONE'"
+                          class="status-badge badge-open block w-fit" x-text="ma.fundingStatus"></span>
+                  </td>
+                  <td>
+                    <button @click="openManagedAppDetail(ma)" class="btn-primary text-xs py-1.5 px-3">Manage</button>
+                  </td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Detailed Manager View -->
+        <div x-show="selectedManagedApp" class="space-y-5">
+          <button @click="selectedManagedApp = null" class="text-xs text-blue-700 font-semibold underline">&larr; Back to All Applications</button>
+
+          <div x-show="selectedManagedApp?.coiLocked" class="acad-card p-6 bg-red-50 border-red-200 text-red-950">
+            <h3 class="text-base font-bold">[COI LOCKED — CONFLICT OF INTEREST WALL]</h3>
+            <p class="text-sm mt-1">Your email matches the Principal Investigator or a Co-Investigator on this application. All reviewer identities, scores, and decision controls are strictly redacted.</p>
+          </div>
+
+          <template x-if="selectedManagedApp && !selectedManagedApp.coiLocked">
+            <div class="space-y-5">
+              <div class="acad-card p-6 space-y-4">
+                <div class="flex flex-wrap items-start justify-between gap-3 tereconet-section-title">
+                  <div>
+                    <div class="flex items-center gap-2">
+                      <span class="font-mono-code font-bold text-[#00205B]" x-text="selectedManagedApp.appId + ' (v' + selectedManagedApp.currentVersion + ')'"></span>
+                      <span class="status-badge badge-royal" x-text="selectedManagedApp.appStatus"></span>
+                      <span x-show="selectedManagedApp.fundingStatus !== 'NONE'" class="status-badge badge-open" x-text="selectedManagedApp.fundingStatus"></span>
+                    </div>
+                    <h2 class="text-xl font-bold text-slate-900 mt-1" x-text="selectedManagedApp.projectTitle"></h2>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <button x-show="selectedManagedApp.piSnapshot?.proofFileId"
+                            @click="downloadApplicantProof(selectedManagedApp)" class="btn-ice text-xs">
+                      Download Proof (<span x-text="selectedManagedApp.piSnapshot?.proofFilename"></span>)
+                    </button>
+                    <button @click="verifyApplicantProof(selectedManagedApp.piEmail, 'VERIFIED')" class="btn-secondary text-xs">Mark Proof Verified</button>
+                    <button @click="openReminderModal(selectedManagedApp.piSnapshot?.contactEmail || selectedManagedApp.piEmail, '[TERECONET Grant] Regarding ' + selectedManagedApp.appId, selectedManagedApp.appId)"
+                            class="btn-secondary text-xs">Email Applicant</button>
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs acad-card-subtle p-3.5">
+                  <div><span class="text-slate-500 block">PI Name</span><strong x-text="selectedManagedApp.piSnapshot?.fullName"></strong></div>
+                  <div><span class="text-slate-500 block">Affiliation</span><strong x-text="selectedManagedApp.piSnapshot?.affiliation"></strong></div>
+                  <div><span class="text-slate-500 block">Email / Phone</span><strong x-text="(selectedManagedApp.piSnapshot?.contactEmail || selectedManagedApp.piEmail) + ' • ' + (selectedManagedApp.piSnapshot?.phone || '')"></strong></div>
+                  <div><span class="text-slate-500 block">TERECONET Category</span><strong x-text="selectedManagedApp.piSnapshot?.affiliateCategory + ' ' + (selectedManagedApp.piSnapshot?.affiliateNote || '')"></strong></div>
+                </div>
+
+                <!-- ADMIN-EXCLUSIVE BANK DETAILS -->
+                <div x-show="user?.isGlobalAdmin && selectedManagedApp.bankDetails" class="p-4 bg-[#001F54] text-white rounded-xl space-y-1 text-xs">
+                  <div class="font-semibold uppercase tracking-wider text-blue-200">Admin-Exclusive Disbursement Bank Account Details</div>
+                  <div class="grid grid-cols-1 sm:grid-cols-4 gap-2 pt-1">
+                    <div><span class="text-blue-200/70 block">Bank</span><strong x-text="selectedManagedApp.bankDetails?.bankName"></strong></div>
+                    <div><span class="text-blue-200/70 block">Branch</span><strong x-text="selectedManagedApp.bankDetails?.branch || '-'"></strong></div>
+                    <div><span class="text-blue-200/70 block">Account Holder</span><strong class="font-mono-code" x-text="selectedManagedApp.bankDetails?.accountHolder"></strong></div>
+                    <div><span class="text-blue-200/70 block">Account Number</span><strong class="font-mono-code text-blue-100" x-text="selectedManagedApp.bankDetails?.accountNumber"></strong></div>
+                  </div>
+                </div>
+
+                <details class="acad-card-subtle p-4">
+                  <summary class="text-xs font-bold uppercase tracking-wider text-[#00205B] cursor-pointer">View Full Proposal, Expected Outputs, Timeline, Budget &amp; BERA Ethics</summary>
+                  <div class="mt-4 space-y-3 text-sm">
+                    <div x-show="selectedManagedApp.revisionNote" class="acad-panel-ice p-3"><strong>Revision Note:</strong> <span x-text="selectedManagedApp.revisionNote"></span></div>
+                    <div><strong>Rationale &amp; Significance:</strong><p class="whitespace-pre-line text-slate-700 mt-1" x-text="selectedManagedApp.proposal?.rationale"></p></div>
+                    <div><strong>Research Questions:</strong><p class="whitespace-pre-line text-slate-700 mt-1" x-text="selectedManagedApp.proposal?.researchQuestions"></p></div>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                      <div class="p-3 bg-white rounded-lg border"><strong>Participants:</strong><div class="mt-1 whitespace-pre-line" x-text="selectedManagedApp.proposal?.participants"></div></div>
+                      <div class="p-3 bg-white rounded-lg border"><strong>Instruments:</strong><div class="mt-1 whitespace-pre-line" x-text="selectedManagedApp.proposal?.instruments"></div></div>
+                      <div class="p-3 bg-white rounded-lg border"><strong>Procedure:</strong><div class="mt-1 whitespace-pre-line" x-text="selectedManagedApp.proposal?.procedure"></div></div>
+                    </div>
+                    <div><strong>Implications &amp; Expected Outputs:</strong><p class="whitespace-pre-line text-slate-700 mt-1" x-text="selectedManagedApp.proposal?.implications"></p>
+                      <p class="text-xs text-[#00205B] font-semibold mt-1" x-text="(selectedManagedApp.proposal?.expectedOutputs || []).join(' • ') + ' — ' + (selectedManagedApp.proposal?.outputsDetail || '')"></p>
+                    </div>
+                    <div><strong>Budget Breakdown (<span x-text="formatVND(selectedManagedApp.requestedAmountVND) + ' VND'"></span>):</strong>
+                      <ul class="list-disc pl-5 text-xs text-slate-700 mt-1">
+                        <template x-for="(bi, idx) in (selectedManagedApp.budgetItems || [])" :key="idx">
+                          <li x-text="bi.item + ' (' + bi.qty + ' x ' + formatVND(bi.unitCostVND) + ' = ' + formatVND(bi.totalVND) + ' VND) — ' + bi.justification"></li>
+                        </template>
+                      </ul>
+                    </div>
+                  </div>
+                </details>
+              </div>
+
+              <!-- Reviewer Invitations + Custom Email Preview -->
+              <div class="acad-card p-6 space-y-4">
+                <h3 class="text-base tereconet-section-title">Double-Blind Peer Reviewers</h3>
+                <div class="space-y-3">
+                  <template x-for="rv in selectedManagedApp.reviews" :key="rv.reviewId">
+                    <div class="p-4 acad-card-subtle space-y-2 text-xs">
+                      <div class="flex flex-wrap justify-between items-center gap-2">
+                        <div>
+                          <strong class="font-mono-code text-[#00205B]" x-text="rv.reviewerSlot + ' (v' + rv.version + ')'"></strong> —
+                          <strong x-text="rv.reviewerName"></strong> (<span x-text="rv.reviewerEmail"></span>)
+                          <span class="text-slate-400 ml-1" x-text="'Due: ' + (formatCleanDate(rv.reviewDueDate) || '-')"></span>
+                        </div>
+                        <div class="flex items-center gap-2">
+                          <span class="status-badge badge-royal" x-text="rv.status + (rv.scores?.totalScore ? ' • ' + rv.scores.totalScore + '/20 • ' + rv.recommendation : '')"></span>
+                          <button x-show="['INVITED','ACCEPTED'].includes(rv.status)"
+                                  @click="openReminderModal(rv.reviewerEmail, '[Reminder] TERECONET Grant Review (' + selectedManagedApp.appId + ')', rv.reviewId)"
+                                  class="btn-secondary py-1 px-2 text-[11px]">Send Reminder</button>
+                        </div>
+                      </div>
+                      <template x-if="rv.status === 'SUBMITTED'">
+                        <div class="pt-2 border-t border-slate-200 space-y-1.5 text-slate-800">
+                          <div><strong>Scores:</strong> Significance <span x-text="rv.scores?.significance"></span>/5 | Rigour <span x-text="rv.scores?.rigour"></span>/5 | Impact &amp; Outputs <span x-text="rv.scores?.impactOutputs"></span>/5 | Budget <span x-text="rv.scores?.budget"></span>/5</div>
+                          <div><strong>Feedback to Applicant:</strong><div class="whitespace-pre-line bg-white p-2.5 rounded-lg border mt-0.5" x-text="rv.commentsToApplicant"></div></div>
+                          <div x-show="rv.commentsToCommittee"><strong>Confidential Note to Committee:</strong><div class="whitespace-pre-line acad-panel-ice p-2.5 mt-0.5" x-text="rv.commentsToCommittee"></div></div>
+                        </div>
+                      </template>
+                    </div>
+                  </template>
+                </div>
+
+                <!-- Invite Reviewer Form + Optional Email Template Preview/Override -->
+                <div x-show="['SUBMITTED','UNDER_REVIEW'].includes(selectedManagedApp.appStatus)" class="pt-3 border-t border-slate-100 space-y-3">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="text-xs font-bold text-[#00205B]">Invite Reviewer via Email</span>
+                    <button type="button" @click="toggleInviteEmailCustomize()" class="text-xs text-blue-700 underline">
+                      <span x-text="inviteForm.customizeEmail ? 'Hide Email Template Preview' : 'Preview / Customize Invitation Email'"></span>
+                    </button>
+                  </div>
+                  <div class="grid grid-cols-1 sm:grid-cols-5 gap-2">
+                    <input type="text" x-model="inviteForm.reviewerName" class="acad-input text-xs" placeholder="Reviewer Full Name *" />
+                    <input type="email" x-model="inviteForm.reviewerEmail" class="acad-input text-xs" placeholder="Reviewer Email *" />
+                    <input type="text" x-model="inviteForm.reviewerAffiliation" class="acad-input text-xs" placeholder="Affiliation" />
+                    <input type="date" x-model="inviteForm.acceptDueDate" class="acad-input text-xs" title="Accept Invite By" />
+                    <input type="date" x-model="inviteForm.reviewDueDate" class="acad-input text-xs" title="Review Due Date" />
+                  </div>
+
+                  <div x-show="inviteForm.customizeEmail" class="p-3.5 acad-panel-ice space-y-2 text-xs">
+                    <div class="font-semibold text-[#00205B]">Customize Outgoing Reviewer Invitation Email (Supports {{ActionLink}}, {{RecipientName}}, etc.)</div>
+                    <input type="text" x-model="inviteForm.customSubject" class="acad-input text-xs" placeholder="Email Subject" />
+                    <textarea x-model="inviteForm.customBody" rows="6" class="acad-input text-xs font-mono-code"></textarea>
+                  </div>
+
+                  <button @click="sendReviewerInvitation()" :disabled="busy" class="btn-primary text-xs">Send Email Invitation</button>
+                </div>
+              </div>
+
+              <!-- Coordinator Recommendation & Admin Final Decision -->
+              <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                <div class="acad-card p-5 space-y-3">
+                  <h3 class="text-base tereconet-section-title">Advisory Coordinator Recommendation</h3>
+                  <div x-show="selectedManagedApp.coordRecommendation" class="acad-panel-ice p-3 text-xs">
+                    <strong x-text="selectedManagedApp.coordRecommendation?.byName"></strong> recommended
+                    <strong class="font-mono-code" x-text="selectedManagedApp.coordRecommendation?.recommendation"></strong>:
+                    <span x-text="selectedManagedApp.coordRecommendation?.note"></span>
+                  </div>
+                  <select x-model="coordRecForm.recommendation" class="acad-input text-xs">
+                    <option value="APPROVE">Recommend Approve</option>
+                    <option value="APPROVE_MINOR_REVISIONS">Recommend Minor Revisions</option>
+                    <option value="REVISE_AND_RESUBMIT">Recommend Revise &amp; Resubmit</option>
+                    <option value="REJECT">Recommend Reject</option>
+                  </select>
+                  <textarea x-model="coordRecForm.note" rows="2" class="acad-input text-xs" placeholder="Coordinator rationale for Grant Lead..."></textarea>
+                  <button @click="submitCoordRec()" :disabled="busy" class="btn-secondary text-xs">Save Coordinator Recommendation</button>
+                </div>
+
+                <div x-show="user?.isGlobalAdmin" class="acad-card p-5 space-y-3">
+                  <div class="flex items-center justify-between tereconet-section-title">
+                    <h3 class="text-base">Global Admin Decision &amp; Funding</h3>
+                    <button type="button" @click="toggleDecisionEmailCustomize()" class="text-xs text-blue-700 underline">
+                      <span x-text="decisionForm.customizeEmail ? 'Hide Email Preview' : 'Customize Email'"></span>
+                    </button>
+                  </div>
+
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label class="block text-xs font-semibold text-slate-700 mb-1">Decision *</label>
+                      <select x-model="decisionForm.decision" @change="refreshDecisionEmailDraft()" class="acad-input text-xs font-semibold">
+                        <option value="APPROVED">APPROVE FOR FUNDING</option>
+                        <option value="REVISION_REQUESTED">REQUEST IN-PLACE REVISION</option>
+                        <option value="REJECTED">REJECT APPLICATION</option>
+                      </select>
+                    </div>
+                    <div x-show="decisionForm.decision === 'APPROVED'">
+                      <label class="block text-xs font-semibold text-slate-700 mb-1">Final Approved Grant (VND) *</label>
+                      <input type="number" step="10000" x-model.number="decisionForm.approvedAmountVND" class="acad-input text-xs font-mono-code font-bold" />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Funding Modification / Grant Conditions Note</label>
+                    <input type="text" x-model="decisionForm.fundingNote" class="acad-input text-xs" placeholder="e.g., Approved 1,800,000 VND lump sum after printing adjustment." />
+                  </div>
+
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Editorial Message Included in Decision Email</label>
+                    <textarea x-model="decisionForm.editorialNote" rows="2" class="acad-input text-xs" placeholder="Optional synthesis or encouragement note to applicant..."></textarea>
+                  </div>
+
+                  <div x-show="decisionForm.customizeEmail" class="p-3 acad-panel-ice space-y-2 text-xs">
+                    <input type="text" x-model="decisionForm.customSubject" class="acad-input text-xs" placeholder="Custom Decision Subject" />
+                    <textarea x-model="decisionForm.customBody" rows="5" class="acad-input text-xs font-mono-code"></textarea>
+                  </div>
+
+                  <button @click="submitAdminDecision()" :disabled="busy" class="btn-navy text-xs">Record Final Decision &amp; Email Applicant</button>
+
+                  <!-- Disbursement Status Updater -->
+                  <div x-show="selectedManagedApp.appStatus === 'APPROVED'" class="pt-4 mt-4 border-t border-slate-200 space-y-3">
+                    <div class="text-xs font-bold text-[#00205B]">Single-Tranche Disbursement &amp; Grant Completion Status</div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <select x-model="fundingUpdateForm.fundingStatus" class="acad-input text-xs font-mono-code">
+                        <option value="PENDING_DISBURSEMENT">PENDING_DISBURSEMENT</option>
+                        <option value="FUNDED_ACTIVE">FUNDED_ACTIVE (Disbursed)</option>
+                        <option value="REPORT_SUBMITTED">REPORT_SUBMITTED</option>
+                        <option value="GRANT_COMPLETED">GRANT_COMPLETED</option>
+                      </select>
+                      <input type="number" step="10000" x-model.number="fundingUpdateForm.approvedAmountVND" class="acad-input text-xs font-mono-code" placeholder="Approved VND" />
+                    </div>
+                    <input type="text" x-model="fundingUpdateForm.fundingNote" class="acad-input text-xs" placeholder="Updated Funding / Bank Transfer Reference Note..." />
+                    <label class="flex items-center gap-2 text-xs">
+                      <input type="checkbox" x-model="fundingUpdateForm.notifyGrantee" />
+                      <span>Send Disbursement Confirmation Email when set to FUNDED_ACTIVE</span>
+                    </label>
+                    <button @click="saveFundingLifecycleUpdate()" :disabled="busy" class="btn-primary text-xs">Update Funding Status &amp; Note</button>
+
+                    <div x-show="selectedManagedApp.postAward?.finalSummary" class="acad-panel-ice p-3 text-xs space-y-1">
+                      <strong>Grantee Final Report &amp; Webinar Log:</strong>
+                      <div><strong>Webinar:</strong> <span x-text="selectedManagedApp.postAward?.webinarDate"></span></div>
+                      <div x-show="selectedManagedApp.postAward?.finalReportUrl"><strong>Report URL:</strong> <a :href="selectedManagedApp.postAward?.finalReportUrl" target="_blank" class="underline text-blue-800" x-text="selectedManagedApp.postAward?.finalReportUrl"></a></div>
+                      <div class="whitespace-pre-line" x-text="selectedManagedApp.postAward?.finalSummary"></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </template>
+        </div>
+      </div>
+
+      <!-- SUB-TAB 2: FUNDING BATCHES & PUBLIC CALL CONTENT EDITOR (MULTI-YEAR READY) -->
+      <div x-show="managerSubTab === 'BATCHES' && user?.isGlobalAdmin" class="acad-card p-6 space-y-5">
+        <div class="flex flex-wrap justify-between items-center gap-2 tereconet-section-title">
+          <div>
+            <h3 class="text-lg">Funding Batches &amp; Public Call Editor</h3>
+            <p class="text-xs font-normal text-slate-500">Edit existing rounds or launch new multi-year grant calls directly from here.</p>
+          </div>
+          <div class="flex gap-2">
+            <button @click="applyEvergreenCallWording()" type="button" class="btn-ice text-xs" title="Removes any fixed 'June 2027' dates from the editor below">
+              Load Evergreen Multi-Year Wording
+            </button>
+            <button @click="resetBatchEditor()" type="button" class="btn-secondary text-xs">+ New Batch</button>
+          </div>
+        </div>
+
+        <div class="pt-1 space-y-2">
+          <div class="text-xs font-semibold text-slate-500">Existing Funding Batches (Click Edit to load below):</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <template x-for="b in managedBatches" :key="b.batchId">
+              <div class="p-3 acad-card-subtle flex justify-between items-center text-xs">
+                <div><strong class="font-mono-code text-[#00205B]" x-text="b.batchCode"></strong> — <span x-text="b.title"></span> (<span x-text="b.intakeMode"></span>)</div>
+                <button @click="loadBatchIntoEditor(b)" class="btn-secondary text-xs py-1 px-2.5">Edit</button>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-3 border-t border-slate-100">
+          <div><label class="text-xs font-semibold block mb-1">Batch Code (Prefix, e.g., TESS27) *</label><input type="text" x-model="batchForm.batchCode" class="acad-input font-mono-code uppercase" /></div>
+          <div class="sm:col-span-2"><label class="text-xs font-semibold block mb-1">Public Grant Title *</label><input type="text" x-model="batchForm.title" class="acad-input" placeholder="e.g., TESS Research Grant" /></div>
+          <div class="sm:col-span-3"><label class="text-xs font-semibold block mb-1">Subtitle / Tagline</label><input type="text" x-model="batchForm.subtitle" class="acad-input" /></div>
+          <div><label class="text-xs font-semibold block mb-1">Max Grant Per Project (VND)</label><input type="number" step="100000" x-model.number="batchForm.maxGrantVND" class="acad-input font-mono-code" /></div>
+          <div><label class="text-xs font-semibold block mb-1">Total Batch Pool (VND)</label><input type="number" step="1000000" x-model.number="batchForm.totalPoolVND" class="acad-input font-mono-code" /></div>
+          <div><label class="text-xs font-semibold block mb-1">Optional Batch End Cap (Leave blank for ongoing multi-year)</label><input type="date" x-model="batchForm.projectEndCap" class="acad-input font-mono-code" /></div>
+          <div><label class="text-xs font-semibold block mb-1">Intake Mode</label>
+            <select x-model="batchForm.intakeMode" class="acad-input"><option value="OPEN_ROLLING">OPEN_ROLLING</option><option value="PAUSED">PAUSED</option><option value="CLOSED">CLOSED</option></select>
+          </div>
+          <div><label class="text-xs font-semibold block mb-1">Visibility</label>
+            <select x-model="batchForm.visibility" class="acad-input"><option value="PUBLIC">PUBLIC</option><option value="UNLISTED">UNLISTED</option><option value="ARCHIVED">ARCHIVED</option></select>
+          </div>
+          <div><label class="text-xs font-semibold block mb-1">Email Sender Display Name</label><input type="text" x-model="batchForm.senderName" class="acad-input" /></div>
+        </div>
+
+        <!-- Full Public Call Details Text Editor -->
+        <div class="p-4 acad-card-subtle space-y-4">
+          <div class="text-xs font-bold uppercase tracking-wider text-[#00205B]">Public Front-Page Call Text (1 bullet item per line)</div>
+          <div>
+            <label class="text-xs font-semibold block mb-1">Overview Paragraph</label>
+            <textarea x-model="batchCallText.overview" rows="3" class="acad-input text-xs"></textarea>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label class="text-xs font-semibold block mb-1">Key Grant Terms (1 per line)</label>
+              <textarea x-model="batchCallText.grantTerms" rows="4" class="acad-input text-xs"></textarea>
+            </div>
+            <div>
+              <label class="text-xs font-semibold block mb-1">Priority Focus Areas (1 per line)</label>
+              <textarea x-model="batchCallText.focusAreas" rows="4" class="acad-input text-xs"></textarea>
+            </div>
+            <div>
+              <label class="text-xs font-semibold block mb-1">Eligibility Criteria (1 per line)</label>
+              <textarea x-model="batchCallText.eligibility" rows="5" class="acad-input text-xs"></textarea>
+            </div>
+            <div>
+              <label class="text-xs font-semibold block mb-1">Review Criteria &amp; Rubric (1 per line)</label>
+              <textarea x-model="batchCallText.reviewCriteria" rows="5" class="acad-input text-xs"></textarea>
+            </div>
+          </div>
+          <div>
+            <label class="text-xs font-semibold block mb-1">Grantee Commitments / Obligations (1 per line)</label>
+            <textarea x-model="batchCallText.obligations" rows="3" class="acad-input text-xs"></textarea>
+          </div>
+        </div>
+
+        <button @click="saveBatch()" :disabled="busy" class="btn-primary text-xs">Save Funding Batch &amp; Public Call Text</button>
+      </div>
+
+      <!-- SUB-TAB 3: EMAIL TEMPLATES MANAGER (RESTORED!) -->
+      <div x-show="managerSubTab === 'TEMPLATES' && user?.isGlobalAdmin" class="acad-card p-6 space-y-5">
+        <div class="tereconet-section-title">
+          <h3 class="text-lg">Automated &amp; Editorial Email Templates</h3>
+          <p class="text-xs font-normal text-slate-500 mt-0.5">Customize the automated receipts, reviewer invitations, funding approvals, revision requests, and disbursement notices.</p>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <!-- Left List of 6 Triggers -->
+          <div class="lg:col-span-4 space-y-2">
+            <template x-for="tpl in (adminConsole?.emailTemplates || [])" :key="tpl.Trigger_Key">
+              <button @click="selectEmailTemplate(tpl)"
+                      :class="templateForm.triggerKey === tpl.Trigger_Key ? 'acad-panel-ice font-bold text-[#00205B]' : 'acad-card-subtle text-slate-700 hover:bg-slate-100'"
+                      class="w-full text-left p-3.5 text-xs transition">
+                <div class="font-mono-code text-[11px]" x-text="tpl.Trigger_Key"></div>
+                <div class="truncate mt-0.5 text-slate-500 font-normal" x-text="tpl.Subject_Template"></div>
+              </button>
+            </template>
+          </div>
+
+          <!-- Right Template Editor -->
+          <div class="lg:col-span-8 space-y-4" x-show="templateForm.triggerKey">
+            <div class="p-3 acad-card-subtle space-y-1.5">
+              <div class="text-[11px] font-semibold text-slate-500">Available Merge Tags (Click to copy into template):</div>
+              <div class="flex flex-wrap gap-1.5">
+                <template x-for="tag in config.MERGE_TAGS_HELP" :key="tag">
+                  <button type="button" @click="insertMergeTag(tag)"
+                          class="px-2 py-0.5 bg-white border border-slate-200 rounded font-mono-code text-[11px] text-[#00205B] hover:border-blue-400"
+                          x-text="tag"></button>
+                </template>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Trigger Key</label>
+              <input type="text" :value="templateForm.triggerKey" readonly class="acad-input font-mono-code text-xs" />
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Email Subject Template *</label>
+              <input type="text" x-model="templateForm.subjectTemplate" class="acad-input text-sm" />
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Email Body Template *</label>
+              <textarea id="tpl-body-editor" x-model="templateForm.bodyTemplate" rows="12" class="acad-input font-mono-code text-xs leading-relaxed"></textarea>
+            </div>
+
+            <button @click="saveSelectedEmailTemplate()" :disabled="busy" class="btn-primary text-xs">Save Email Template</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- SUB-TAB 4: USERS & COORDINATORS -->
+      <div x-show="managerSubTab === 'USERS' && user?.isGlobalAdmin" class="acad-card p-6 space-y-5">
+        <h3 class="text-lg tereconet-section-title">Assign Advisory Board Coordinators (Bank Details Remain Admin-Only)</h3>
+        <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+          <input type="email" x-model="roleForm.email" class="acad-input text-xs" placeholder="Scholar Email *" />
+          <input type="text" x-model="roleForm.fullName" class="acad-input text-xs" placeholder="Full Name" />
+          <select x-model="roleForm.accessLevel" class="acad-input text-xs">
+            <option value="COORDINATOR_ALL">Advisory Coordinator (All Batches — No Bank Access)</option>
+            <option value="APPLICANT_ONLY">Standard User (Revoke Coordinator)</option>
+            <option value="GLOBAL_ADMIN">Co-Global Admin</option>
+          </select>
+          <button @click="saveUserRole()" :disabled="busy" class="btn-primary text-xs">Update User Access</button>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="acad-table">
+            <thead><tr><th>Name &amp; Email</th><th>Affiliation</th><th>Affiliate Status &amp; Proof</th><th>System Role</th></tr></thead>
+            <tbody>
+              <template x-for="u in (adminConsole?.users || [])" :key="u.email">
+                <tr>
+                  <td><strong x-text="u.fullName || '-'"></strong><div class="text-xs font-mono-code text-slate-500" x-text="u.email"></div></td>
+                  <td class="text-xs" x-text="u.affiliation || '-'"></td>
+                  <td class="text-xs">
+                    <span x-text="u.affiliateCategory || '-'"></span>
+                    <span x-show="u.hasProofFile" class="status-badge badge-ice ml-1" x-text="u.proofVerified"></span>
+                  </td>
+                  <td class="text-xs font-mono-code" x-text="u.isGlobalAdmin ? 'GLOBAL_ADMIN' : (u.isCoordinator ? 'COORDINATOR' : 'MEMBER')"></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- SUB-TAB 5: PORTAL SETTINGS & AUDIT LOG -->
+      <div x-show="managerSubTab === 'SETTINGS' && user?.isGlobalAdmin" class="space-y-5">
+        <div class="acad-card p-6 space-y-4">
+          <h3 class="text-lg tereconet-section-title">Domain, Google OAuth &amp; Notification Settings</h3>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Canonical Portal Base URL (e.g., https://funding.tereconet.com)</label>
+              <input type="url" x-model="settingsForm.portalBaseUrl" class="acad-input font-mono-code text-xs" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Google OAuth Web Client ID (.apps.googleusercontent.com)</label>
+              <input type="text" x-model="settingsForm.googleClientId" class="acad-input font-mono-code text-xs" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Automated Grant Lead Notification Email</label>
+              <input type="email" x-model="settingsForm.adminNotifyEmail" class="acad-input font-mono-code text-xs" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Default Mailer Sender Name</label>
+              <input type="text" x-model="settingsForm.systemSenderName" class="acad-input text-xs" />
+            </div>
+          </div>
+          <button @click="saveSystemSettings()" :disabled="busy" class="btn-primary text-xs">Save System Settings</button>
+        </div>
+
+        <div class="acad-card p-6">
+          <h3 class="text-base tereconet-section-title mb-3">Recent System Audit Log</h3>
+          <div class="max-h-80 overflow-y-auto border border-slate-100 rounded-lg">
+            <table class="acad-table">
+              <thead><tr><th>Timestamp</th><th>Actor</th><th>Event</th><th>Target</th><th>Details</th></tr></thead>
+              <tbody>
+                <template x-for="(log, idx) in (adminConsole?.recentAuditLogs || [])" :key="idx">
+                  <tr>
+                    <td class="font-mono-code text-xs whitespace-nowrap" x-text="formatShortDate(log.Timestamp)"></td>
+                    <td class="font-mono-code text-xs" x-text="log.Actor_Email"></td>
+                    <td><span class="status-badge" x-text="log.Event_Type"></span></td>
+                    <td class="font-mono-code text-xs" x-text="log.Target_ID"></td>
+                    <td class="text-xs text-slate-600" x-text="log.Summary_Notes"></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================================================================== -->
+  <!-- MODAL 0: SIGN IN WITH GOOGLE MODAL (OPENED BY TOP-RIGHT 'Sign in')   -->
+  <!-- ==================================================================== -->
+  <div x-show="showSignInModal" x-cloak class="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4 no-print"
+       @click.self="showSignInModal = false">
+    <div class="acad-card max-w-md w-full p-6 space-y-4 text-center">
+      <div class="flex justify-end">
+        <button @click="showSignInModal = false" class="text-slate-400 hover:text-slate-700 text-lg leading-none">&times;</button>
+      </div>
+      <img src="./assets/tereconet-logo.png" alt="TERECONET" class="h-12 mx-auto object-contain" />
+      <div class="space-y-1">
+        <h3 class="text-lg font-bold text-[#00205B]">Sign in to TERECONET Grant Portal</h3>
+        <p class="text-xs text-slate-500">Use your Google Account to apply for research funding, manage reviews, or track your grant status.</p>
+      </div>
+      <div class="py-3 flex justify-center">
+        <div id="google-signin-btn-modal"></div>
+        <div x-show="!googleClientId" class="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
+          Google Sign-In Client ID is not configured yet. Verify <code class="font-mono-code">GOOGLE_CLIENT_ID</code> in your Google Sheet Settings tab and <code class="font-mono-code">GAS_WEB_APP_URL</code> in <code class="font-mono-code">js/config.js</code>.
+        </div>
+      </div>
+      <p class="text-[11px] text-slate-400">After signing in, you can enter your official academic &amp; TERECONET Affiliate credentials.</p>
+    </div>
+  </div>
+
+  <!-- ==================================================================== -->
+  <!-- MODAL 1: SYSTEM CREDENTIALS & AFFILIATE PROOF                        -->
+  <!-- ==================================================================== -->
+  <div x-show="showProfileModal" x-cloak class="fixed inset-0 bg-slate-900/50 z-40 flex items-center justify-center p-4 no-print">
+    <div class="acad-card max-w-xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between tereconet-section-title">
+        <h3 class="text-base">TERECONET System Credentials &amp; Affiliate Status</h3>
+        <button @click="showProfileModal = false" class="text-slate-400 hover:text-slate-800 text-lg">&times;</button>
+      </div>
+      <p class="text-xs text-slate-500">Enter your official academic credentials as they should appear in TERECONET grant records, and upload verification of your TERECONET Affiliate status.</p>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Official Full Name *</label>
+          <input type="text" x-model="profileForm.fullName" class="acad-input" placeholder="As on academic/TERECONET records" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">School / University Affiliation *</label>
+          <input type="text" x-model="profileForm.affiliation" class="acad-input" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Preferred Contact Email *</label>
+          <input type="email" x-model="profileForm.contactEmail" class="acad-input" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Phone Number *</label>
+          <input type="text" x-model="profileForm.phone" class="acad-input" />
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">TERECONET Affiliate Status *</label>
+          <select x-model="profileForm.affiliateCategory" class="acad-input">
+            <option value="">-- Select Status --</option>
+            <template x-for="cat in config.AFFILIATE_CATEGORIES" :key="cat.value">
+              <option :value="cat.value" x-text="cat.label"></option>
+            </template>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Cohort / Research Group Note</label>
+          <input type="text" x-model="profileForm.affiliateNote" class="acad-input" placeholder="e.g., TESS Alumni / Research Group" />
+        </div>
+      </div>
+
+      <div x-show="profileForm.affiliateCategory !== 'EXTERNAL_REVIEWER'" class="p-4 acad-panel-ice space-y-2">
+        <label class="block text-xs font-bold text-[#00205B]">Upload Proof of TERECONET Affiliate Status (PDF, JPG, or PNG &le; 5 MB) *</label>
+        <p class="text-xs text-slate-600">Accepted proofs: TESS Certificate of Completion, TERECONET Membership Confirmation, or Research Group roster confirmation.</p>
+        <div x-show="user?.hasProofFile" class="text-xs font-mono-code text-blue-900">
+          Current File on Record: <strong x-text="user?.proofFilename"></strong> (<span x-text="user?.proofVerified"></span>)
+        </div>
+        <input type="file" accept=".pdf,.jpg,.jpeg,.png" @change="handleProofFileSelect($event)" class="text-xs" />
+      </div>
+
+      <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+        <button @click="showProfileModal = false" class="btn-secondary text-xs">Cancel</button>
+        <button @click="saveProfile()" :disabled="busy" class="btn-primary text-xs">Save System Credentials</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================================================================== -->
+  <!-- MODAL 2: PRINTABLE BERA PARTICIPANT CONSENT TEMPLATE                 -->
+  <!-- ==================================================================== -->
+  <div x-show="showConsentModal" x-cloak class="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4">
+    <div class="acad-card max-w-3xl w-full p-6 max-h-[92vh] overflow-y-auto space-y-4">
+      <div class="flex items-center justify-between tereconet-section-title no-print">
+        <h3 class="text-base">Printable BERA Participant Consent Form Template</h3>
+        <div class="flex gap-2">
+          <button onclick="window.print()" class="btn-primary text-xs">Print / Save as PDF</button>
+          <button @click="showConsentModal = false" class="btn-secondary text-xs">Close</button>
+        </div>
+      </div>
+
+      <div id="printable-consent-sheet" class="space-y-4 text-sm text-slate-900 leading-relaxed p-2">
+        <div class="text-center border-b-2 border-slate-800 pb-3">
+          <div class="text-xs font-bold uppercase tracking-widest text-slate-600">TESOL Research Collaboration Network (TERECONET)</div>
+          <h2 class="text-lg font-bold uppercase mt-1">Research Participant Information &amp; Consent Form</h2>
+        </div>
+
+        <div class="space-y-2 text-xs sm:text-sm">
+          <div><strong>1. Project Title:</strong> <span x-text="appForm.projectTitle || '[Insert Project Title]'"></span></div>
+          <div><strong>2. Principal Investigator:</strong> <span x-text="user?.fullName || '[Insert Researcher Name]'"></span> &bull; <strong>Contact Email:</strong> <span x-text="user?.contactEmail || '[Insert Email]'"></span></div>
+          <div><strong>3. Network Affiliation:</strong> Supported by a Research Grant from the TESOL Research Collaboration Network (TERECONET).</div>
+          <div><strong>4. Purpose &amp; Voluntary Participation (BERA Guidelines):</strong> Participation in this educational study is completely voluntary. You are free to decline or withdraw at any point without any negative consequences. All collected data will be strictly anonymized and stored securely; your name or identifying details will never appear in any public report, webinar, or publication.</div>
+        </div>
+
+        <div class="border border-slate-400 p-4 space-y-2 text-xs sm:text-sm">
+          <div class="font-bold uppercase">Certificate of Informed Consent</div>
+          <div>&#9744; I have read and understood the project information above and had the opportunity to ask questions.</div>
+          <div>&#9744; I understand that my participation is voluntary and that I may withdraw at any time without penalty.</div>
+          <div>&#9744; I understand that my responses will be anonymized and treated strictly confidentially.</div>
+          <div>&#9744; (If applicable) I consent to audio/video recording solely for research transcription: &#9744; Yes &nbsp; &#9744; No</div>
+          <div>&#9744; I agree that anonymized findings may be shared in TERECONET seminars and academic publications.</div>
+          <div class="pt-4 grid grid-cols-2 gap-6">
+            <div>Participant Name &amp; Signature: ___________________________</div>
+            <div>Date: ____ / ____ / ________</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================================================================== -->
+  <!-- MODAL 3: CUSTOM EMAIL / REMINDER DISPATCH MODAL                      -->
+  <!-- ==================================================================== -->
+  <div x-show="showReminderModal" x-cloak class="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4 no-print"
+       @click.self="showReminderModal = false">
+    <div class="acad-card max-w-lg w-full p-6 space-y-4">
+      <div class="flex items-center justify-between tereconet-section-title">
+        <h3 class="text-base">Send Custom Email / Reminder</h3>
+        <button @click="showReminderModal = false" class="text-slate-400 hover:text-slate-800 text-lg">&times;</button>
+      </div>
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Recipient Email *</label>
+          <input type="email" x-model="reminderForm.to" class="acad-input text-xs font-mono-code" />
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Subject *</label>
+          <input type="text" x-model="reminderForm.subject" class="acad-input text-xs" />
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Message Body *</label>
+          <textarea x-model="reminderForm.body" rows="6" class="acad-input text-xs"></textarea>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button @click="showReminderModal = false" class="btn-secondary text-xs">Cancel</button>
+        <button @click="sendReminderNow()" :disabled="busy" class="btn-primary text-xs">Send Email</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Footer -->
+  <footer class="bg-slate-50 border-t border-slate-200 mt-14 py-5 text-xs text-slate-500 no-print">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 flex flex-wrap items-center justify-between gap-2">
+      <div>&copy; TESOL Research Collaboration Network (TERECONET) &bull; Research Grant Portal</div>
+      <div>Grant Lead: <strong class="text-slate-700">Dr Tran Thanh Vu</strong> (<a href="mailto:vutranthanh.ed@gmail.com" class="underline text-[#00205B]">vutranthanh.ed@gmail.com</a>)</div>
+    </div>
+  </footer>
+</body>
+</html>

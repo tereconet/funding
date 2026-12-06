@@ -1,0 +1,1144 @@
+/**
+ * TRGARS v2.0 — Alpine.js Application Store & State Machine
+ * Includes:
+ * - Official TERECONET Sign-In Modal + Google Identity Services
+ * - Evergreen Multi-Year Call Editor & Vietnam Timezone Date Formatting
+ * - Full Email Templates Editor, Outgoing Email Customizer & Reminder Modal
+ */
+window.trgarsApp = function () {
+  var CFG = window.TRGARS_CONFIG;
+  var API = window.TRGARS_API;
+
+  function cleanDateStr(val) {
+    if (!val) return '';
+    var s = String(val).trim();
+    if (!s) return '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+    var d = new Date(s);
+    if (!isNaN(d.getTime())) {
+      try {
+        return new Intl.DateTimeFormat('en-CA', {
+          timeZone: 'Asia/Ho_Chi_Minh',
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit'
+        }).format(d);
+      } catch (e) {
+        return d.toISOString().slice(0, 10);
+      }
+    }
+    return s;
+  }
+
+  function callDetailsToTextObj(cd) {
+    var src = cd || CFG.DEFAULT_PUBLIC_BATCH.callDetails || {};
+    return {
+      overview: src.overview || '',
+      grantTerms: (src.grantTerms || []).join('\n'),
+      focusAreas: (src.focusAreas || []).join('\n'),
+      eligibility: (src.eligibility || []).join('\n'),
+      reviewCriteria: (src.reviewCriteria || []).join('\n'),
+      obligations: (src.obligations || []).join('\n'),
+      contactLead: src.contactLead || 'Dr Tran Thanh Vu',
+      contactEmail: src.contactEmail || 'vutranthanh.ed@gmail.com',
+      organization: src.organization || 'TESOL Research Collaboration Network (TERECONET)'
+    };
+  }
+
+  function textObjToCallDetails(txt) {
+    function splitLines(s) {
+      return String(s || '')
+        .split('\n')
+        .map(function (line) { return line.trim(); })
+        .filter(Boolean);
+    }
+    return {
+      overview: String(txt.overview || '').trim(),
+      grantTerms: splitLines(txt.grantTerms),
+      focusAreas: splitLines(txt.focusAreas),
+      eligibility: splitLines(txt.eligibility),
+      reviewCriteria: splitLines(txt.reviewCriteria),
+      obligations: splitLines(txt.obligations),
+      contactLead: String(txt.contactLead || 'Dr Tran Thanh Vu').trim(),
+      contactEmail: String(txt.contactEmail || 'vutranthanh.ed@gmail.com').trim(),
+      organization: String(txt.organization || 'TESOL Research Collaboration Network (TERECONET)').trim()
+    };
+  }
+
+  function emptyApplicationForm(batch) {
+    var b = batch || CFG.DEFAULT_PUBLIC_BATCH;
+    return {
+      appId: '',
+      batchId: b.batchId,
+      batchTitle: b.title,
+      maxGrantVND: Number(b.maxGrantVND) || 2000000,
+      appStatus: 'DRAFT',
+      fundingStatus: 'NONE',
+      approvedAmountVND: 0,
+      fundingNote: '',
+      currentVersion: 1,
+      revisionNote: '',
+      projectTitle: '',
+      focusArea: '',
+      coInvestigators: [],
+      proposal: {
+        rationale: '',
+        researchQuestions: '',
+        participants: '',
+        instruments: '',
+        procedure: '',
+        implications: '',
+        expectedOutputs: ['TERECONET Webinar / Seminar Presentation (Mandatory)'],
+        outputsDetail: ''
+      },
+      timeline: [
+        { phase: 'Phase 1', activity: 'Instrument design & BERA participant consent preparation', estimatedDates: 'Months 1–2' },
+        { phase: 'Phase 2', activity: 'Data collection & classroom implementation', estimatedDates: 'Months 3–6' },
+        { phase: 'Phase 3', activity: 'Data analysis & manuscript/report writing', estimatedDates: 'Months 7–10' },
+        { phase: 'Final Milestone', activity: 'Final Report Submission & TERECONET Webinar Presentation', estimatedDates: 'Within 12 months of award' }
+      ],
+      budgetItems: [
+        {
+          category: CFG.BUDGET_CATEGORIES[0],
+          item: '',
+          qty: 1,
+          unitCostVND: 0,
+          justification: ''
+        }
+      ],
+      ethics: {
+        informedConsent: '',
+        anonymityStorage: '',
+        riskManagement: '',
+        recordingPlanned: 'NO'
+      },
+      bankDetails: {
+        bankName: '',
+        branch: '',
+        accountHolder: '',
+        accountNumber: ''
+      },
+      declarations: {
+        isAffiliate: false,
+        isBlinded: false,
+        agreeWebinar: false,
+        agreeAcknowledgement: false
+      },
+      anonymizedReviews: [],
+      postAward: {}
+    };
+  }
+
+  function emptyBatchForm() {
+    var def = CFG.DEFAULT_PUBLIC_BATCH;
+    return {
+      batchId: '',
+      batchCode: '',
+      title: 'TESS Research Grant',
+      subtitle: def.subtitle,
+      maxGrantVND: 2000000,
+      totalPoolVND: 20000000,
+      projectEndCap: '',
+      intakeMode: 'OPEN_ROLLING',
+      visibility: 'PUBLIC',
+      senderName: 'TESS Research Grant (TERECONET)',
+      callDetails: JSON.parse(JSON.stringify(def.callDetails || {}))
+    };
+  }
+
+  return {
+    config: CFG,
+    backendConfigured: API.isBackendConfigured(),
+    busy: false,
+    banner: { message: '', type: 'info' },
+
+    activeTab: 'PUBLIC_CALL',
+    managerSubTab: 'APPLICATIONS',
+
+    googleClientId: CFG.FALLBACK_GOOGLE_CLIENT_ID || '',
+    publicBatches: [CFG.DEFAULT_PUBLIC_BATCH],
+    selectedPublicBatchId: CFG.DEFAULT_PUBLIC_BATCH.batchId,
+
+    user: null,
+    showSignInModal: false,
+    showProfileModal: false,
+    showConsentModal: false,
+    showReminderModal: false,
+    pendingProofFileObj: null,
+
+    profileForm: {
+      fullName: '',
+      affiliation: '',
+      contactEmail: '',
+      phone: '',
+      affiliateCategory: '',
+      affiliateNote: ''
+    },
+
+    myApplications: [],
+    editingApp: null,
+    appForm: emptyApplicationForm(CFG.DEFAULT_PUBLIC_BATCH),
+    reportForm: {
+      finalReportUrl: '',
+      webinarDate: '',
+      finalSummary: '',
+      outputsCitation: ''
+    },
+
+    activeReviewToken: '',
+    myReviews: [],
+    activeReview: null,
+    reviewForm: {
+      reviewerName: '',
+      reviewerAffiliation: '',
+      declineReason: '',
+      compliance: {
+        scopeMet: 'YES',
+        timelineMet: 'YES',
+        budgetEligible: 'YES',
+        beraEthicsMet: 'YES',
+        complianceNotes: ''
+      },
+      scores: {
+        significance: 4,
+        significanceNote: '',
+        rigour: 4,
+        rigourNote: '',
+        impactOutputs: 4,
+        impactOutputsNote: '',
+        budget: 4,
+        budgetNote: ''
+      },
+      recommendation: '',
+      commentsToApplicant: '',
+      commentsToCommittee: ''
+    },
+
+    managedBatches: [],
+    managedApplications: [],
+    selectedManagedApp: null,
+    adminConsole: null,
+
+    inviteForm: {
+      reviewerName: '',
+      reviewerEmail: '',
+      reviewerAffiliation: '',
+      acceptDueDate: '',
+      reviewDueDate: '',
+      customizeEmail: false,
+      customSubject: '',
+      customBody: ''
+    },
+    coordRecForm: {
+      recommendation: 'APPROVE',
+      note: ''
+    },
+    decisionForm: {
+      decision: 'APPROVED',
+      approvedAmountVND: 0,
+      fundingNote: '',
+      editorialNote: '',
+      customizeEmail: false,
+      customSubject: '',
+      customBody: ''
+    },
+    fundingUpdateForm: {
+      fundingStatus: 'PENDING_DISBURSEMENT',
+      approvedAmountVND: 0,
+      fundingNote: '',
+      notifyGrantee: true
+    },
+
+    batchForm: emptyBatchForm(),
+    batchCallText: callDetailsToTextObj(CFG.DEFAULT_PUBLIC_BATCH.callDetails),
+
+    templateForm: {
+      triggerKey: '',
+      subjectTemplate: '',
+      bodyTemplate: ''
+    },
+
+    reminderForm: {
+      to: '',
+      subject: '',
+      body: '',
+      targetId: ''
+    },
+
+    roleForm: {
+      email: '',
+      fullName: '',
+      accessLevel: 'COORDINATOR_ALL'
+    },
+    settingsForm: {
+      portalBaseUrl: '',
+      googleClientId: '',
+      adminNotifyEmail: 'vutranthanh.ed@gmail.com',
+      systemSenderName: 'TERECONET Research Grant Secretariat'
+    },
+
+    get currentPublicBatch() {
+      var found = this.publicBatches.find(b => b.batchId === this.selectedPublicBatchId);
+      return found || this.publicBatches[0] || CFG.DEFAULT_PUBLIC_BATCH;
+    },
+
+    formatVND(amount) {
+      var n = Math.round(Number(amount) || 0);
+      return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    },
+
+    formatCleanDate(val) {
+      return cleanDateStr(val);
+    },
+
+    formatShortDate(iso) {
+      if (!iso) return '-';
+      var d = new Date(iso);
+      if (isNaN(d.getTime())) return String(iso);
+      return d.toISOString().replace('T', ' ').slice(0, 16);
+    },
+
+    wordCount(text) {
+      var s = String(text || '').trim();
+      return s ? s.split(/\s+/).length : 0;
+    },
+
+    computedBudgetTotal() {
+      return (this.appForm.budgetItems || []).reduce(function (sum, item) {
+        var q = Math.max(0, Number(item.qty) || 0);
+        var u = Math.max(0, Number(item.unitCostVND) || 0);
+        return sum + Math.round(q * u);
+      }, 0);
+    },
+
+    computedReviewScore() {
+      var sc = this.reviewForm.scores || {};
+      return (Number(sc.significance) || 0) +
+             (Number(sc.rigour) || 0) +
+             (Number(sc.impactOutputs) || 0) +
+             (Number(sc.budget) || 0);
+    },
+
+    isAppEditable() {
+      return ['DRAFT', 'REVISION_REQUESTED'].indexOf(this.appForm.appStatus) !== -1;
+    },
+
+    notify(msg, type) {
+      this.banner = { message: msg, type: type || 'info' };
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+
+    switchTab(tab) {
+      this.activeTab = tab;
+      if (tab !== 'MY_GRANTS') this.editingApp = null;
+      if (tab === 'PUBLIC_CALL') {
+        this.$nextTick(() => this.renderGoogleButtons());
+      }
+    },
+
+    openSignInModal() {
+      this.showSignInModal = true;
+      this.$nextTick(() => this.renderGoogleButtons());
+    },
+
+    async init() {
+      this.backendConfigured = API.isBackendConfigured();
+
+      var params = new URLSearchParams(window.location.search);
+      var urlRevToken = (params.get('reviewToken') || '').trim();
+      var urlBatchCode = (params.get('batch') || '').trim();
+
+      if (urlRevToken) {
+        this.activeReviewToken = urlRevToken;
+        localStorage.setItem(CFG.STORAGE_KEYS.PENDING_REVIEW_TOKEN, urlRevToken);
+      }
+
+      if (!this.backendConfigured) return;
+
+      try {
+        var pub = await API.call('getPublicPortal', { batchCode: urlBatchCode }, '');
+        if (pub.googleClientId) this.googleClientId = pub.googleClientId;
+        if (pub.batches && pub.batches.length > 0) {
+          this.publicBatches = pub.batches;
+          this.selectedPublicBatchId = pub.batches[0].batchId;
+        }
+      } catch (err) {
+        this.notify('Could not load portal configuration: ' + err.message, 'error');
+      }
+
+      var savedSession = localStorage.getItem(CFG.STORAGE_KEYS.SESSION_TOKEN) || '';
+      if (savedSession) {
+        try {
+          await this.loadWorkspace();
+        } catch (ignore) {
+          localStorage.removeItem(CFG.STORAGE_KEYS.SESSION_TOKEN);
+          this.user = null;
+        }
+      }
+
+      if (this.activeReviewToken) {
+        await this.loadTokenReview(this.activeReviewToken);
+      }
+
+      this.initGoogleIdentity();
+    },
+
+    initGoogleIdentity() {
+      var self = this;
+      if (!self.googleClientId) return;
+
+      var attempts = 0;
+      var timer = setInterval(function () {
+        attempts++;
+        if (window.google && window.google.accounts && window.google.accounts.id) {
+          clearInterval(timer);
+          window.google.accounts.id.initialize({
+            client_id: self.googleClientId,
+            callback: function (resp) {
+              self.handleGoogleCredentialResponse(resp);
+            }
+          });
+          self.renderGoogleButtons();
+        } else if (attempts > 25) {
+          clearInterval(timer);
+        }
+      }, 250);
+    },
+
+    renderGoogleButtons() {
+      if (!this.googleClientId || !window.google || !window.google.accounts) return;
+
+      var heroEl = document.getElementById('google-signin-btn-hero');
+      if (heroEl) {
+        heroEl.innerHTML = '';
+        window.google.accounts.id.renderButton(heroEl, {
+          theme: 'filled_blue',
+          size: 'large',
+          text: 'signin_with',
+          shape: 'rectangular'
+        });
+      }
+
+      var modalEl = document.getElementById('google-signin-btn-modal');
+      if (modalEl) {
+        modalEl.innerHTML = '';
+        window.google.accounts.id.renderButton(modalEl, {
+          theme: 'filled_blue',
+          size: 'large',
+          text: 'signin_with',
+          shape: 'rectangular',
+          width: 280
+        });
+      }
+    },
+
+    async handleGoogleCredentialResponse(response) {
+      if (!response || !response.credential) return;
+      this.busy = true;
+      try {
+        var pendingRev = this.activeReviewToken || localStorage.getItem(CFG.STORAGE_KEYS.PENDING_REVIEW_TOKEN) || '';
+        var auth = await API.call('googleLogin', {
+          credential: response.credential,
+          reviewToken: pendingRev
+        }, '');
+
+        localStorage.setItem(CFG.STORAGE_KEYS.SESSION_TOKEN, auth.sessionToken);
+        localStorage.removeItem(CFG.STORAGE_KEYS.PENDING_REVIEW_TOKEN);
+        this.user = auth.user;
+        this.showSignInModal = false;
+
+        await this.loadWorkspace();
+
+        if (!this.user.profileComplete) {
+          this.openProfileModal();
+          this.notify('Welcome! Please confirm your official TERECONET credentials and Affiliate status.', 'info');
+        } else if (auth.boundReviewId || this.activeReviewToken) {
+          this.switchTab('MY_REVIEWS');
+        } else if (this.user.isGlobalAdmin) {
+          this.switchTab('MANAGER_HUB');
+        } else {
+          this.switchTab('MY_GRANTS');
+        }
+      } catch (err) {
+        this.notify('Google Sign-In failed: ' + err.message, 'error');
+      } finally {
+        this.busy = false;
+      }
+    },
+
+    async logout() {
+      try {
+        if (this.backendConfigured) await API.call('logout', {});
+      } catch (ignore) {}
+      localStorage.removeItem(CFG.STORAGE_KEYS.SESSION_TOKEN);
+      this.user = null;
+      this.myApplications = [];
+      this.myReviews = [];
+      this.managedApplications = [];
+      this.adminConsole = null;
+      this.editingApp = null;
+      this.switchTab('PUBLIC_CALL');
+    },
+
+    async loadWorkspace() {
+      var ws = await API.call('getWorkspaceData', {});
+      this.user = ws.user;
+      if (ws.applicantBatches && ws.applicantBatches.length > 0) {
+        this.publicBatches = ws.applicantBatches;
+      }
+      this.myApplications = ws.myApplications || [];
+      this.myReviews = ws.myReviews || [];
+      this.managedBatches = ws.managedBatches || [];
+      this.managedApplications = ws.managedApplications || [];
+      this.adminConsole = ws.adminConsole || null;
+
+      if (this.adminConsole) {
+        if (this.adminConsole.settings) {
+          var s = this.adminConsole.settings;
+          this.settingsForm = {
+            portalBaseUrl: s.PORTAL_BASE_URL || '',
+            googleClientId: s.GOOGLE_CLIENT_ID || '',
+            adminNotifyEmail: s.ADMIN_NOTIFY_EMAIL || 'vutranthanh.ed@gmail.com',
+            systemSenderName: s.SYSTEM_SENDER_NAME || 'TERECONET Research Grant Secretariat'
+          };
+        }
+        if (!this.templateForm.triggerKey && this.adminConsole.emailTemplates && this.adminConsole.emailTemplates.length > 0) {
+          this.selectEmailTemplate(this.adminConsole.emailTemplates[0]);
+        }
+      }
+
+      if (this.managedBatches.length > 0 && !this.batchForm.batchId) {
+        this.loadBatchIntoEditor(this.managedBatches[0]);
+      }
+
+      if (this.selectedManagedApp) {
+        var updated = this.managedApplications.find(a => a.appId === this.selectedManagedApp.appId);
+        if (updated) this.openManagedAppDetail(updated);
+      }
+    },
+
+    // ========================================================================
+    // PROFILE & AFFILIATE PROOF
+    // ========================================================================
+
+    openProfileModal() {
+      if (!this.user) return;
+      this.pendingProofFileObj = null;
+      this.profileForm = {
+        fullName: this.user.fullName || '',
+        affiliation: this.user.affiliation || '',
+        contactEmail: this.user.contactEmail || this.user.email || '',
+        phone: this.user.phone || '',
+        affiliateCategory: this.user.affiliateCategory || 'CORE_MEMBER',
+        affiliateNote: this.user.affiliateNote || ''
+      };
+      this.showProfileModal = true;
+    },
+
+    async handleProofFileSelect(event) {
+      var file = event.target.files && event.target.files[0];
+      if (!file) return;
+      try {
+        this.pendingProofFileObj = await API.encodeProofFile(file);
+      } catch (err) {
+        event.target.value = '';
+        this.pendingProofFileObj = null;
+        this.notify(err.message, 'error');
+      }
+    },
+
+    async saveProfile() {
+      this.busy = true;
+      try {
+        var payload = Object.assign({}, this.profileForm);
+        if (this.pendingProofFileObj) {
+          payload.proofFile = this.pendingProofFileObj;
+        }
+        var res = await API.call('updateProfile', payload);
+        this.user = res.user;
+        this.showProfileModal = false;
+        this.pendingProofFileObj = null;
+        this.notify('System credentials and TERECONET status saved.', 'info');
+      } catch (err) {
+        this.notify(err.message, 'error');
+      } finally {
+        this.busy = false;
+      }
+    },
+
+    // ========================================================================
+    // APPLICANT FLOW
+    // ========================================================================
+
+    startOrContinueApplication(batch) {
+      if (!this.user) {
+        this.openSignInModal();
+        return;
+      }
+      this.switchTab('MY_GRANTS');
+      var existingDraft = this.myApplications.find(
+        a => a.batchId === batch.batchId && ['DRAFT', 'REVISION_REQUESTED'].includes(a.appStatus)
+      );
+      if (existingDraft) {
+        this.openApplicationEditor(existingDraft);
+      } else {
+        this.appForm = emptyApplicationForm(batch);
+        this.editingApp = true;
+        if (!this.user.applicantReady) {
+          this.openProfileModal();
+        }
+      }
+    },
+
+    startNewApplicationModal() {
+      this.startOrContinueApplication(this.currentPublicBatch);
+    },
+
+    openApplicationEditor(app) {
+      var base = emptyApplicationForm({
+        batchId: app.batchId,
+        title: app.batchTitle,
+        maxGrantVND: app.maxGrantVND
+      });
+      this.appForm = Object.assign(base, JSON.parse(JSON.stringify(app)));
+      if (!this.appForm.proposal) this.appForm.proposal = base.proposal;
+      if (!Array.isArray(this.appForm.proposal.expectedOutputs)) {
+        this.appForm.proposal.expectedOutputs = [];
+      }
+      if (!Array.isArray(this.appForm.timeline) || this.appForm.timeline.length === 0) {
+        this.appForm.timeline = base.timeline;
+      }
+      if (!Array.isArray(this.appForm.budgetItems) || this.appForm.budgetItems.length === 0) {
+        this.appForm.budgetItems = base.budgetItems;
+      }
+      if (!this.appForm.ethics) this.appForm.ethics = base.ethics;
+      if (!this.appForm.bankDetails) this.appForm.bankDetails = base.bankDetails;
+      if (!this.appForm.declarations) this.appForm.declarations = base.declarations;
+
+      this.reportForm = {
+        finalReportUrl: (app.postAward && app.postAward.finalReportUrl) || '',
+        webinarDate: (app.postAward && app.postAward.webinarDate) || '',
+        finalSummary: (app.postAward && app.postAward.finalSummary) || '',
+        outputsCitation: (app.postAward && app.postAward.outputsCitation) || ''
+      };
+      this.editingApp = true;
+    },
+
+    addCoInvestigator() {
+      this.appForm.coInvestigators.push({
+        name: '', affiliation: '', email: '', phone: '', role: 'Co-Investigator'
+      });
+    },
+
+    addTimelineRow() {
+      this.appForm.timeline.push({ phase: '', activity: '', estimatedDates: '' });
+    },
+
+    addBudgetRow() {
+      this.appForm.budgetItems.push({
+        category: CFG.BUDGET_CATEGORIES[0],
+        item: '',
+        qty: 1,
+        unitCostVND: 0,
+        justification: ''
+      });
+    },
+
+    async saveDraft() {
+      this.busy = true;
+      try {
+        var res = await API.call('saveApplicationDraft', this.appForm);
+        await this.loadWorkspace();
+        this.openApplicationEditor(res.app);
+        this.notify('Draft saved (' + res.app.appId + ').', 'info');
+      } catch (err) {
+        this.notify(err.message, 'error');
+      } finally {
+        this.busy = false;
+      }
+    },
+
+    async submitProposal() {
+      if (!this.user || !this.user.applicantReady) {
+        this.openProfileModal();
+        this.notify('Please complete your System Credentials and upload Proof of Affiliate Status before submitting.', 'error');
+        return;
+      }
+      if (!confirm('Submit this grant proposal for double-blind peer review? You will receive an email confirmation upon submission.')) {
+        return;
+      }
+      this.busy = true;
+      try {
+        var res = await API.call('submitApplication', this.appForm);
+        await this.loadWorkspace();
+        this.editingApp = null;
+        this.notify('Application ' + res.app.appId + ' submitted! A confirmation receipt has been sent to your email.', 'info');
+      } catch (err) {
+        this.notify(err.message, 'error');
+      } finally {
+        this.busy = false;
+      }
+    },
+
+    async saveUpdatedBankOnly() {
+      this.busy = true;
+      try {
+        await API.call('updateApplicantBankDetails', {
+          appId: this.appForm.appId,
+          bankDetails: this.appForm.bankDetails
+        });
+        await this.loadWorkspace();
+        this.notify('Disbursement bank account details updated.', 'info');
+      } catch (err) {
+        this.notify(err.message, 'error');
+      } finally {
+        this.busy = false;
+      }
+    },
+
+    async withdrawMyApp(appId) {
+      if (!confirm('Are you sure you want to withdraw application ' + appId + '?')) return;
+      this.busy = true;
+      try {
+        await API.call('withdrawApplication', { appId: appId });
+        await this.loadWorkspace();
+        this.notify('Application ' + appId + ' has been withdrawn.', 'info');
+      } catch (err) {
+        this.notify(err.message, 'error');
+      } finally {
+        this.busy = false;
+      }
+    },
+
+    async submitFinalReport() {
+      this.busy = true;
+      try {
+        await API.call('submitFinalGrantReport', Object.assign({ appId: this.appForm.appId }, this.reportForm));
+        await this.loadWorkspace();
+        this.editingApp = null;
+        this.notify('Final report and TERECONET webinar details recorded. Thank you!', 'info');
+      } catch (err) {
+        this.notify(err.message, 'error');
+      } finally {
+        this.busy = false;
+      }
+    },
+
+    // ========================================================================
+    // DOUBLE-BLIND REVIEWER WORKSPACE
+    // ========================================================================
+
+    async loadTokenReview(rawToken) {
+      this.busy = true;
+      try {
+        var res = await API.call('getReviewByToken', { reviewToken: rawToken });
+        this.switchTab('MY_REVIEWS');
+        this.openReviewWorkspace(res.review);
+      } catch (err) {
+        this.notify(err.message, 'error');
+      } finally {
+        this.busy = false;
+      }
+    },
+
+    openReviewWorkspace(rev) {
+      this.activeReview = rev;
+      var comp = rev.compliance || {};
+      var sc = rev.scores || {};
+      this.reviewForm = {
+        reviewerName: rev.reviewerName || (this.user && this.user.fullName) || '',
+        reviewerAffiliation: rev.reviewerAffiliation || (this.user && this.user.affiliation) || '',
+        declineReason: '',
+        compliance: {
+          scopeMet: comp.scopeMet || 'YES',
+          timelineMet: comp.timelineMet || 'YES',
+          budgetEligible: comp.budgetEligible || 'YES',
+          beraEthicsMet: comp.beraEthicsMet || 'YES',
+          complianceNotes: comp.complianceNotes || ''
+        },
+        scores: {
+          significance: Number(sc.significance) || 4,
+          significanceNote: sc.significanceNote || '',
+          rigour: Number(sc.rigour) || 4,
+          rigourNote: sc.rigourNote || '',
+          impactOutputs: Number(sc.impactOutputs) || 4,
+          impactOutputsNote: sc.impactOutputsNote || '',
+          budget: Number(sc.budget) || 4,
+          budgetNote: sc.budgetNote || ''
+        },
+        recommendation: rev.recommendation || '',
+        commentsToApplicant: rev.commentsToApplicant || '',
+        commentsToCommittee: rev.commentsToCommittee || ''
+      };
+    },
+
+    async respondInvite(decision) {
+      this.busy = true;
+      try {
+        var res = await API.call('respondReviewerInvite', {
+          reviewToken: this.activeReviewToken,
+          reviewId: this.activeReview.reviewId,
+          decision: decision,
+          reviewerName: this.reviewForm.reviewerName,
+          reviewerAffiliation: this.reviewForm.reviewerAffiliation,
+          declineReason: this.reviewForm.declineReason
+        });
+        this.activeReview.status = res.status;
+        if (this.user) await this.loadWorkspace();
+        if (decision === 'DECLINE') {
+          this.activeReview = null;
+          this.activeReviewToken = '';
+          this.notify('Thank you for letting us know. Your decline response has been recorded.', 'info');
+        } else {
+          this.notify('Thank you for accepting! You can now complete the 20-point evaluation rubric below.', 'info');
+        }
+      } catch (err) {
+        this.notify(err.message, 'error');
+      } finally {
+        this.busy = false;
+      }
+    },
+
+    async submitCompletedReview() {
+      if (!confirm('Submit your final scored review to the TERECONET Grant Committee?')) return;
+      this.busy = true;
+      try {
+        var payload = Object.assign({
+          reviewToken: this.activeReviewToken,
+          reviewId: this.activeReview.reviewId
+        }, this.reviewForm);
+
+        var res = await API.call('submitReview', payload);
+        this.activeReview.status = 'SUBMITTED';
+        if (this.user) await this.loadWorkspace();
+        this.notify('Review submitted (' + res.totalScore + '/20 — ' + res.recommendation + '). Thank you for supporting TERECONET researchers!', 'info');
+      } catch (err) {
+        this.notify(err.message, 'error');
+      } finally {
+        this.busy = false;
+      }
+    },
+
+    // ========================================================================
+    // ADMIN, COORDINATOR, EMAIL TEMPLATES & BATCH CALL EDITOR
+    // ========================================================================
+
+    findTemplateByTrigger(triggerKey) {
+      var list = (this.adminConsole && this.adminConsole.emailTemplates) || [];
+      return list.find(t => t.Trigger_Key === triggerKey) || null;
+    },
+
+    openManagedAppDetail(ma) {
+      this.selectedManagedApp = ma;
+      var plus7 = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+      var plus21 = new Date(Date.now() + 21 * 86400000).toISOString().slice(0, 10);
+      var invTpl = this.findTemplateByTrigger('REVIEWER_INVITE');
+
+      this.inviteForm = {
+        reviewerName: '',
+        reviewerEmail: '',
+        reviewerAffiliation: '',
+        acceptDueDate: plus7,
+        reviewDueDate: plus21,
+        customizeEmail: false,
+        customSubject: invTpl ? invTpl.Subject_Template : '',
+        customBody: invTpl ? invTpl.Body_Template : ''
+      };
+      this.coordRecForm = {
+        recommendation: (ma.coordRecommendation && ma.coordRecommendation.recommendation) || 'APPROVE',
+        note: (ma.coordRecommendation && ma.coordRecommendation.note) || ''
+      };
+      this.decisionForm = {
+        decision: 'APPROVED',
+        approvedAmountVND: ma.approvedAmountVND > 0 ? ma.approvedAmountVND : ma.requestedAmountVND,
+        fundingNote: ma.fundingNote || '',
+        editorialNote: '',
+        customizeEmail: false,
+        customSubject: '',
+        customBody: ''
+      };
+      this.refreshDecisionEmailDraft();
+
+      this.fundingUpdateForm = {
+        fundingStatus: ma.fundingStatus && ma.fundingStatus !== 'NONE' ? ma.fundingStatus : 'PENDING_DISBURSEMENT',
+        approvedAmountVND: ma.approvedAmountVND > 0 ? ma.approvedAmountVND : ma.requestedAmountVND,
+        fundingNote: ma.fundingNote || '',
+        notifyGrantee: true
+      };
+    },
+
+    toggleInviteEmailCustomize() {
+      this.inviteForm.customizeEmail = !this.inviteForm.customizeEmail;
+      if (this.inviteForm.customizeEmail && !this.inviteForm.customBody) {
+        var tpl = this.findTemplateByTrigger('REVIEWER_INVITE');
+        if (tpl) {
+          this.inviteForm.customSubject = tpl.Subject_Template;
+          this.inviteForm.customBody = tpl.Body_Template;
+        }
+      }
+    },
+
+    toggleDecisionEmailCustomize() {
+      this.decisionForm.customizeEmail = !this.decisionForm.customizeEmail;
+      if (this.decisionForm.customizeEmail) {
+        this.refreshDecisionEmailDraft();
+      }
+    },
+
+    refreshDecisionEmailDraft() {
+      var key = this.decisionForm.decision === 'APPROVED'
+        ? 'DECISION_APPROVED'
+        : (this.decisionForm.decision === 'REVISION_REQUESTED' ? 'DECISION_REVISION' : 'DECISION_REJECTED');
+      var tpl = this.findTemplateByTrigger(key);
+      if (tpl) {
+        this.decisionForm.customSubject = tpl.Subject_Template;
+        this.decisionForm.customBody = tpl.Body_Template;
+      }
+    },
+
+    async downloadApplicantProof(ma) {
+      if (!ma.piSnapshot || !ma.piSnapshot.proofFileId) return;
+      this.busy = true;
+      try {
+        var fileData = await API.call('downloadProofFile', {
+          fileId: ma.piSnapshot.proofFileId,
+          appId: ma.appId
+        });
+        API.triggerBase64Download(fileData.base64, fileData.mimeType, fileData.filename);
+      } catch (err) {
+        this.notify(err.message, 'error');
+      } finally {
+        this.busy = false;
+      }
+    },
+
+    async verifyApplicantProof(targetEmail, status) {
+      this.busy = true;
+      try {
+        await API.call('verifyUserProof', { targetEmail: targetEmail, status: status });
+        await this.loadWorkspace();
+        this.notify('Affiliate proof marked as ' + status + '.', 'info');
+      } catch (err) {
+        this.notify(err.message, 'error');
+      } finally {
+        this.busy = false;
+      }
+    },
+
+    async sendReviewerInvitation() {
+      this.busy = true;
+      try {
+        var payload = {
+          appId: this.selectedManagedApp.appId,
+          reviewerName: this.inviteForm.reviewerName,
+          reviewerEmail: this.inviteForm.reviewerEmail,
+          reviewerAffiliation: this.inviteForm.reviewerAffiliation,
+          acceptDueDate: this.inviteForm.acceptDueDate,
+          reviewDueDate: this.inviteForm.reviewDueDate,
+          customSubject: this.inviteForm.customizeEmail ? this.inviteForm.customSubject : '',
+          customBody: this.inviteForm.customizeEmail ? this.inviteForm.customBody : ''
+        };
+        await API.call('inviteReviewer', payload);
+        await this.loadWorkspace();
+        this.notify('Reviewer invitation email dispatched.', 'info');
+      } catch (err) {
+        this.notify(err.message, 'error');
+      } finally {
+        this.busy = false;
+      }
+    },
+
+    async submitCoordRec() {
+      this.busy = true;
+      try {
+        await API.call('submitCoordinatorRecommendation', {
+          appId: this.selectedManagedApp.appId,
+          recommendation: this.coordRecForm.recommendation,
+          note: this.coordRecForm.note
+        });
+        await this.loadWorkspace();
+        this.notify('Advisory Coordinator recommendation saved.', 'info');
+      } catch (err) {
+        this.notify(err.message, 'error');
+      } finally {
+        this.busy = false;
+      }
+    },
+
+    async submitAdminDecision() {
+      if (!confirm('Record final decision (' + this.decisionForm.decision + ') and email the applicant?')) return;
+      this.busy = true;
+      try {
+        await API.call('recordAdminDecision', {
+          appId: this.selectedManagedApp.appId,
+          decision: this.decisionForm.decision,
+          approvedAmountVND: this.decisionForm.approvedAmountVND,
+          fundingNote: this.decisionForm.fundingNote,
+          editorialNote: this.decisionForm.editorialNote,
+          sendEmail: true,
+          customSubject: this.decisionForm.customizeEmail ? this.decisionForm.customSubject : '',
+          customBody: this.decisionForm.customizeEmail ? this.decisionForm.customBody : ''
+        });
+        await this.loadWorkspace();
+        this.notify('Decision recorded and sent to the applicant.', 'info');
+      } catch (err) {
+        this.notify(err.message, 'error');
+      } finally {
+        this.busy = false;
+      }
+    },
+
+    async saveFundingLifecycleUpdate() {
+      this.busy = true;
+      try {
+        await API.call('updateFundingLifecycle', Object.assign({
+          appId: this.selectedManagedApp.appId
+        }, this.fundingUpdateForm));
+        await this.loadWorkspace();
+        this.notify('Grant funding status and note updated.', 'info');
+      } catch (err) {
+        this.notify(err.message, 'error');
+      } finally {
+        this.busy = false;
+      }
+    },
+
+    // --- Batch & Public Call Content Editor ---
+    resetBatchEditor() {
+      this.batchForm = emptyBatchForm();
+      this.batchCallText = callDetailsToTextObj(CFG.DEFAULT_PUBLIC_BATCH.callDetails);
+    },
+
+    loadBatchIntoEditor(b) {
+      var cloned = JSON.parse(JSON.stringify(b));
+      cloned.projectEndCap = cleanDateStr(cloned.projectEndCap);
+      this.batchForm = cloned;
+      this.batchCallText = callDetailsToTextObj(cloned.callDetails);
+    },
+
+    applyEvergreenCallWording() {
+      this.batchForm.title = 'TESS Research Grant';
+      this.batchForm.subtitle = CFG.DEFAULT_PUBLIC_BATCH.subtitle;
+      this.batchForm.projectEndCap = '';
+      this.batchCallText = callDetailsToTextObj(CFG.DEFAULT_PUBLIC_BATCH.callDetails);
+      this.notify('Evergreen multi-year wording loaded into the form below. Click "Save Funding Batch & Public Call Text" to publish it live!', 'info');
+    },
+
+    async saveBatch() {
+      this.busy = true;
+      try {
+        this.batchForm.callDetails = textObjToCallDetails(this.batchCallText);
+        await API.call('saveGrantBatch', this.batchForm);
+        await this.loadWorkspace();
+        this.notify('Funding Batch and Public Front-Page Call Text saved!', 'info');
+      } catch (err) {
+        this.notify(err.message, 'error');
+      } finally {
+        this.busy = false;
+      }
+    },
+
+    // --- Email Templates Tab & Custom Reminder Modal ---
+    openEmailTemplatesTab() {
+      this.managerSubTab = 'TEMPLATES';
+      if (!this.templateForm.triggerKey && this.adminConsole && this.adminConsole.emailTemplates && this.adminConsole.emailTemplates.length > 0) {
+        this.selectEmailTemplate(this.adminConsole.emailTemplates[0]);
+      }
+    },
+
+    selectEmailTemplate(tpl) {
+      this.templateForm = {
+        triggerKey: tpl.Trigger_Key,
+        subjectTemplate: tpl.Subject_Template,
+        bodyTemplate: tpl.Body_Template
+      };
+    },
+
+    insertMergeTag(tag) {
+      var el = document.getElementById('tpl-body-editor');
+      if (el && typeof el.selectionStart === 'number') {
+        var start = el.selectionStart;
+        var end = el.selectionEnd;
+        var cur = this.templateForm.bodyTemplate || '';
+        this.templateForm.bodyTemplate = cur.slice(0, start) + tag + cur.slice(end);
+      } else {
+        this.templateForm.bodyTemplate = (this.templateForm.bodyTemplate || '') + ' ' + tag;
+      }
+    },
+
+    async saveSelectedEmailTemplate() {
+      this.busy = true;
+      try {
+        await API.call('saveEmailTemplate', this.templateForm);
+        await this.loadWorkspace();
+        this.notify('Email template (' + this.templateForm.triggerKey + ') saved!', 'info');
+      } catch (err) {
+        this.notify(err.message, 'error');
+      } finally {
+        this.busy = false;
+      }
+    },
+
+    openReminderModal(toEmail, defaultSubject, targetId) {
+      this.reminderForm = {
+        to: toEmail || '',
+        subject: defaultSubject || '[TERECONET Research Grant] Notification',
+        body: 'Dear Colleague,\n\nThis is a friendly follow-up from the TERECONET Research Grant Secretariat.\n\nWarm regards,\nDr Tran Thanh Vu\nTERECONET Research Grant Secretariat',
+        targetId: targetId || ''
+      };
+      this.showReminderModal = true;
+    },
+
+    async sendReminderNow() {
+      this.busy = true;
+      try {
+        await API.call('sendCustomReminder', this.reminderForm);
+        this.showReminderModal = false;
+        await this.loadWorkspace();
+        this.notify('Custom email dispatched to ' + this.reminderForm.to + '.', 'info');
+      } catch (err) {
+        this.notify(err.message, 'error');
+      } finally {
+        this.busy = false;
+      }
+    },
+
+    // --- Users & Settings ---
+    async saveUserRole() {
+      this.busy = true;
+      try {
+        var lvl = this.roleForm.accessLevel;
+        await API.call('manageUserRoles', {
+          email: this.roleForm.email,
+          fullName: this.roleForm.fullName,
+          isGlobalAdmin: lvl === 'GLOBAL_ADMIN',
+          coordinatorBatches: (lvl === 'COORDINATOR_ALL' || lvl === 'GLOBAL_ADMIN') ? ['ALL'] : []
+        });
+        this.roleForm.email = '';
+        this.roleForm.fullName = '';
+        await this.loadWorkspace();
+        this.notify('User permissions updated.', 'info');
+      } catch (err) {
+        this.notify(err.message, 'error');
+      } finally {
+        this.busy = false;
+      }
+    },
+
+    async saveSystemSettings() {
+      this.busy = true;
+      try {
+        await API.call('updateSystemSettings', this.settingsForm);
+        if (this.settingsForm.googleClientId) {
+          this.googleClientId = this.settingsForm.googleClientId;
+        }
+        await this.loadWorkspace();
+        this.notify('System settings saved.', 'info');
+      } catch (err) {
+        this.notify(err.message, 'error');
+      } finally {
+        this.busy = false;
+      }
+    }
+  };
+};
