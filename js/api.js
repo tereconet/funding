@@ -1,0 +1,110 @@
+/**
+ * TRGARS v1.0 — GAS Transport Layer & File Helpers
+ * Uses POST Content-Type: text/plain;charset=utf-8 to avoid CORS preflight failures on GAS.
+ */
+window.TRGARS_API = (function () {
+  function isBackendConfigured() {
+    var url = (window.TRGARS_CONFIG && window.TRGARS_CONFIG.GAS_WEB_APP_URL) || '';
+    return url.indexOf('https://script.google.com/macros/s/') === 0;
+  }
+
+  function getClientOriginUrl() {
+    var loc = window.location;
+    var cleanPath = loc.pathname.replace(/index\.html$/i, '').replace(/\/+$/, '');
+    return loc.origin + cleanPath;
+  }
+
+  async function call(action, payload, sessionTokenOverride) {
+    if (!isBackendConfigured()) {
+      throw new Error('Backend URL not configured yet. Paste your deployed GAS_WEB_APP_URL in js/config.js.');
+    }
+
+    var token = sessionTokenOverride !== undefined
+      ? sessionTokenOverride
+      : (localStorage.getItem(window.TRGARS_CONFIG.STORAGE_KEYS.SESSION_TOKEN) || '');
+
+    var bodyObj = {
+      action: action,
+      payload: payload || {},
+      sessionToken: token,
+      clientOrigin: getClientOriginUrl()
+    };
+
+    var res = await fetch(window.TRGARS_CONFIG.GAS_WEB_APP_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(bodyObj),
+      redirect: 'follow'
+    });
+
+    if (!res.ok) {
+      throw new Error('Network error (' + res.status + ') communicating with Grant Server.');
+    }
+
+    var json = await res.json();
+    if (!json.ok) {
+      var err = new Error((json.error && json.error.message) || 'Request failed.');
+      err.code = (json.error && json.error.code) || 'API_ERROR';
+      throw err;
+    }
+    return json.data;
+  }
+
+  function encodeProofFile(file) {
+    return new Promise(function (resolve, reject) {
+      if (!file) return resolve(null);
+      var allowed = ['application/pdf', 'image/jpeg', 'image/jpg', 'image/png'];
+      if (allowed.indexOf(file.type.toLowerCase()) === -1) {
+        return reject(new Error('Affiliate Proof must be a PDF, JPG, or PNG file.'));
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        return reject(new Error('Affiliate Proof file must be 5 MB or smaller.'));
+      }
+      var reader = new FileReader();
+      reader.onload = function () {
+        var resultStr = String(reader.result || '');
+        var commaIdx = resultStr.indexOf(',');
+        resolve({
+          filename: file.name,
+          mimeType: file.type.toLowerCase(),
+          base64: commaIdx !== -1 ? resultStr.slice(commaIdx + 1) : resultStr
+        });
+      };
+      reader.onerror = function () {
+        reject(new Error('Could not read the selected file.'));
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function triggerBase64Download(base64, mimeType, filename) {
+    var byteChars = atob(base64);
+    var byteArrays = [];
+    for (var offset = 0; offset < byteChars.length; offset += 1024) {
+      var slice = byteChars.slice(offset, offset + 1024);
+      var byteNumbers = new Array(slice.length);
+      for (var i = 0; i < slice.length; i++) {
+        byteNumbers[i] = slice.charCodeAt(i);
+      }
+      byteArrays.push(new Uint8Array(byteNumbers));
+    }
+    var blob = new Blob(byteArrays, { type: mimeType || 'application/octet-stream' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = filename || 'Affiliate_Proof';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () {
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }, 500);
+  }
+
+  return {
+    isBackendConfigured: isBackendConfigured,
+    call: call,
+    encodeProofFile: encodeProofFile,
+    triggerBase64Download: triggerBase64Download
+  };
+})();
