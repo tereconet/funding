@@ -4,10 +4,10 @@
  */
 window.TRGARS_CONFIG = {
   // 1. Paste your deployed Google Apps Script Web App URL (/exec) below:
-  GAS_WEB_APP_URL: 'PASTE_YOUR_GAS_WEB_APP_URL_HERE',
+  GAS_WEB_APP_URL: 'https://script.google.com/macros/s/AKfycby4CDa0TelPIZALm3ukk1KubMIEh8ohyFQlG04p9xbKoeHpbhJGwjIDSmFTjytgBFMl/exec',
 
   // 2. Optional fallback Google Client ID (auto-loaded from Sheet 'Settings' tab if blank)
-  FALLBACK_GOOGLE_CLIENT_ID: '',
+  FALLBACK_GOOGLE_CLIENT_ID: '335551357467-1eqlfle3ql6cmo3j1sa515hlri8490hs.apps.googleusercontent.com',
 
   STORAGE_KEYS: {
     SESSION_TOKEN: 'trgars_v1_session_token',
