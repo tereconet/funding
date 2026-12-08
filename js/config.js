@@ -1,5 +1,5 @@
 /**
- * TRGARS v2.0 — Evergreen Multi-Year Configuration
+ * TRGARS v3.0 — Evergreen Multi-Year Configuration
  * NOTE: Keep your deployed GAS_WEB_APP_URL pasted on line 8 below!
  */
 window.TRGARS_CONFIG = {
@@ -51,9 +51,10 @@ window.TRGARS_CONFIG = {
   ],
 
   MERGE_TAGS_HELP: [
-    '{{RecipientName}}', '{{AppID}}', '{{Version}}', '{{BatchTitle}}',
-    '{{ProjectTitle}}', '{{FocusArea}}', '{{RequestedVND}}', '{{ApprovedVND}}',
-    '{{FundingNote}}', '{{AcceptDeadline}}', '{{ReviewDeadline}}',
+    '{{RecipientName}}', '{{ReviewerAffiliation}}', '{{AppID}}', '{{Version}}',
+    '{{BatchTitle}}', '{{ProjectTitle}}', '{{FocusArea}}', '{{RequestedVND}}',
+    '{{ApprovedVND}}', '{{ClaimedVND}}', '{{ReimbursedVND}}', '{{TransferRef}}',
+    '{{AdminClaimNote}}', '{{FundingNote}}', '{{AcceptDeadline}}', '{{ReviewDeadline}}',
     '{{ReviewerFeedbackBlock}}', '{{ActionLink}}', '{{SenderName}}'
   ],
 
@@ -69,7 +70,7 @@ window.TRGARS_CONFIG = {
     callDetails: {
       overview: 'Open to all TERECONET Affiliates—including core members, affiliates, TESS alumni, and members of TERECONET research groups—the TESS Research Grant aims to bridge the gap between educational theory and classroom practice. This grant provides seed funding and developmental peer-review support to help teacher-researchers transform research proposals into impactful, practice-oriented educational studies.',
       grantTerms: [
-        'Grant Value: Up to 2,000,000 VND per project (disbursed upon approval).',
+        'Grant Value: Up to 2,000,000 VND per project (reimbursed via one combined receipt claim after grant approval).',
         'Grant Duration: Valid for up to one (1) year (12 months) from the date of award approval.',
         'Application Mode: Accepted and reviewed continuously on a rolling basis across funding rounds.'
       ],

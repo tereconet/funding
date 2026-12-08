@@ -1,5 +1,5 @@
 /**
- * TRGARS v2.0 — Alpine.js Application Store & State Machine
+ * TRGARS v3.0 — Alpine.js Application Store & State Machine
  * Includes:
  * - Official TERECONET Sign-In Modal + Google Identity Services
  * - Evergreen Multi-Year Call Editor & Vietnam Timezone Date Formatting
@@ -146,6 +146,23 @@ window.trgarsApp = function () {
     };
   }
 
+
+  function emptyClaimForm() {
+    return {
+      items: [
+        {
+          date: '',
+          category: CFG.BUDGET_CATEGORIES[0],
+          description: '',
+          receiptNo: '',
+          amountVND: 0
+        }
+      ],
+      receiptFolderUrl: '',
+      claimantNote: ''
+    };
+  }
+
   return {
     config: CFG,
     backendConfigured: API.isBackendConfigured(),
@@ -164,7 +181,9 @@ window.trgarsApp = function () {
     showProfileModal: false,
     showConsentModal: false,
     showReminderModal: false,
+    showThankModal: false,
     pendingProofFileObj: null,
+    pendingReceiptFileObj: null,
 
     profileForm: {
       fullName: '',
@@ -178,6 +197,7 @@ window.trgarsApp = function () {
     myApplications: [],
     editingApp: null,
     appForm: emptyApplicationForm(CFG.DEFAULT_PUBLIC_BATCH),
+    claimForm: emptyClaimForm(),
     reportForm: {
       finalReportUrl: '',
       webinarDate: '',
@@ -225,6 +245,7 @@ window.trgarsApp = function () {
       reviewerAffiliation: '',
       acceptDueDate: '',
       reviewDueDate: '',
+      isReinvite: false,
       customizeEmail: false,
       customSubject: '',
       customBody: ''
@@ -242,11 +263,28 @@ window.trgarsApp = function () {
       customSubject: '',
       customBody: ''
     },
+    claimReviewForm: {
+      decision: 'REIMBURSED',
+      reimbursedAmountVND: 0,
+      transferRef: '',
+      adminNote: '',
+      sendEmail: true,
+      customizeEmail: false,
+      customSubject: '',
+      customBody: ''
+    },
     fundingUpdateForm: {
-      fundingStatus: 'PENDING_DISBURSEMENT',
+      fundingStatus: 'AWAITING_RECEIPTS',
       approvedAmountVND: 0,
       fundingNote: '',
-      notifyGrantee: true
+      notifyGrantee: false
+    },
+    thankForm: {
+      reviewId: '',
+      reviewerName: '',
+      reviewerEmail: '',
+      subject: '',
+      body: ''
     },
 
     batchForm: emptyBatchForm(),
@@ -321,6 +359,68 @@ window.trgarsApp = function () {
 
     isAppEditable() {
       return ['DRAFT', 'REVISION_REQUESTED'].indexOf(this.appForm.appStatus) !== -1;
+    },
+
+    isBankLocked(appObj) {
+      var target = appObj || this.appForm || {};
+      var fs = target.fundingStatus || 'NONE';
+      var clm = target.postAward && target.postAward.reimbursementClaim;
+      return ['REIMBURSED', 'FUNDED_ACTIVE', 'GRANT_COMPLETED'].indexOf(fs) !== -1 ||
+             Boolean(clm && clm.status === 'REIMBURSED');
+    },
+
+    isClaimEditable() {
+      if (this.appForm.appStatus !== 'APPROVED') return false;
+      if (this.isBankLocked(this.appForm)) return false;
+      var clm = this.appForm.postAward && this.appForm.postAward.reimbursementClaim;
+      if (!clm) return true;
+      return clm.status === 'NEEDS_CLARIFICATION';
+    },
+
+    computedClaimTotal() {
+      return (this.claimForm.items || []).reduce(function (sum, it) {
+        return sum + Math.max(0, Math.round(Number(it.amountVND) || 0));
+      }, 0);
+    },
+
+    computedReimbursablePayout() {
+      var total = this.computedClaimTotal();
+      var cap = Math.max(0, Math.round(Number(this.appForm.approvedAmountVND) || 0));
+      return cap > 0 ? Math.min(total, cap) : total;
+    },
+
+    getPriorRoundReviewersForReinvite(ma) {
+      if (!ma || Number(ma.currentVersion) <= 1 || !Array.isArray(ma.reviews)) return [];
+      var curVer = Number(ma.currentVersion);
+      var invitedCurrent = {};
+      ma.reviews.forEach(function (r) {
+        if (Number(r.version) === curVer && ['INVITED', 'ACCEPTED', 'SUBMITTED'].indexOf(r.status) !== -1) {
+          invitedCurrent[String(r.reviewerEmail || '').toLowerCase()] = true;
+        }
+      });
+      var seen = {};
+      var list = [];
+      ma.reviews.forEach(function (r) {
+        var em = String(r.reviewerEmail || '').toLowerCase();
+        if (Number(r.version) < curVer && em && !invitedCurrent[em] && !seen[em]) {
+          seen[em] = true;
+          list.push(r);
+        }
+      });
+      return list;
+    },
+
+    canReinviteReviewerRow(ma, rv) {
+      if (!ma || !rv) return false;
+      if (['SUBMITTED', 'UNDER_REVIEW'].indexOf(ma.appStatus) === -1) return false;
+      var curVer = Number(ma.currentVersion) || 1;
+      if (Number(rv.version) >= curVer) return false;
+      var em = String(rv.reviewerEmail || '').toLowerCase();
+      return !(ma.reviews || []).some(function (r) {
+        return Number(r.version) === curVer &&
+               String(r.reviewerEmail || '').toLowerCase() === em &&
+               ['INVITED', 'ACCEPTED', 'SUBMITTED'].indexOf(r.status) !== -1;
+      });
     },
 
     notify(msg, type) {
@@ -615,6 +715,18 @@ window.trgarsApp = function () {
       if (!this.appForm.bankDetails) this.appForm.bankDetails = base.bankDetails;
       if (!this.appForm.declarations) this.appForm.declarations = base.declarations;
 
+      this.pendingReceiptFileObj = null;
+      var existingClaim = app.postAward && app.postAward.reimbursementClaim;
+      if (existingClaim && Array.isArray(existingClaim.items) && existingClaim.items.length > 0) {
+        this.claimForm = {
+          items: JSON.parse(JSON.stringify(existingClaim.items)),
+          receiptFolderUrl: existingClaim.receiptFolderUrl || '',
+          claimantNote: existingClaim.claimantNote || ''
+        };
+      } else {
+        this.claimForm = emptyClaimForm();
+      }
+
       this.reportForm = {
         finalReportUrl: (app.postAward && app.postAward.finalReportUrl) || '',
         webinarDate: (app.postAward && app.postAward.webinarDate) || '',
@@ -703,6 +815,90 @@ window.trgarsApp = function () {
         await API.call('withdrawApplication', { appId: appId });
         await this.loadWorkspace();
         this.notify('Application ' + appId + ' has been withdrawn.', 'info');
+      } catch (err) {
+        this.notify(err.message, 'error');
+      } finally {
+        this.busy = false;
+      }
+    },
+
+    addClaimItemRow() {
+      this.claimForm.items.push({
+        date: '',
+        category: CFG.BUDGET_CATEGORIES[0],
+        description: '',
+        receiptNo: '',
+        amountVND: 0
+      });
+    },
+
+    prefillClaimFromBudget() {
+      var bItems = this.appForm.budgetItems || [];
+      if (bItems.length === 0) return;
+      this.claimForm.items = bItems.map(function (b) {
+        var lineAmt = Math.round((Number(b.qty) || 0) * (Number(b.unitCostVND) || 0));
+        return {
+          date: '',
+          category: b.category || CFG.BUDGET_CATEGORIES[0],
+          description: b.item || '',
+          receiptNo: '',
+          amountVND: lineAmt
+        };
+      });
+      this.notify('Expense lines pre-filled from your proposed budget. Update actual dates, receipt numbers, and exact amounts spent.', 'info');
+    },
+
+    async handleReceiptFileSelect(event) {
+      var file = event.target.files && event.target.files[0];
+      if (!file) return;
+      try {
+        this.pendingReceiptFileObj = await API.encodeReceiptFile(file);
+      } catch (err) {
+        event.target.value = '';
+        this.pendingReceiptFileObj = null;
+        this.notify(err.message, 'error');
+      }
+    },
+
+    async submitCombinedClaim() {
+      if (!confirm('Submit your combined reimbursement claim and receipts now? (One combined receipt claim is processed per grant.)')) {
+        return;
+      }
+      this.busy = true;
+      try {
+        var payload = {
+          appId: this.appForm.appId,
+          items: this.claimForm.items,
+          receiptFolderUrl: this.claimForm.receiptFolderUrl,
+          claimantNote: this.claimForm.claimantNote,
+          bankDetails: this.appForm.bankDetails
+        };
+        if (this.pendingReceiptFileObj) {
+          payload.receiptFile = this.pendingReceiptFileObj;
+        }
+        await API.call('submitReimbursementClaim', payload);
+        this.pendingReceiptFileObj = null;
+        await this.loadWorkspace();
+        var refreshed = this.myApplications.find(a => a.appId === this.appForm.appId);
+        if (refreshed) this.openApplicationEditor(refreshed);
+        this.notify('Combined reimbursement claim submitted! The Grant Lead has been notified to verify your receipts.', 'info');
+      } catch (err) {
+        this.notify(err.message, 'error');
+      } finally {
+        this.busy = false;
+      }
+    },
+
+    async downloadReceiptBundle(appObj) {
+      var clm = appObj && appObj.postAward && appObj.postAward.reimbursementClaim;
+      if (!clm || !clm.receiptFileId) return;
+      this.busy = true;
+      try {
+        var fileData = await API.call('downloadReceiptFile', {
+          appId: appObj.appId,
+          fileId: clm.receiptFileId
+        });
+        API.triggerBase64Download(fileData.base64, fileData.mimeType, fileData.filename);
       } catch (err) {
         this.notify(err.message, 'error');
       } finally {
@@ -828,6 +1024,15 @@ window.trgarsApp = function () {
       return list.find(t => t.Trigger_Key === triggerKey) || null;
     },
 
+    renderClientMergeVars(text, vars) {
+      var out = String(text || '');
+      Object.keys(vars || {}).forEach(function (k) {
+        var v = vars[k] !== undefined && vars[k] !== null ? String(vars[k]) : '';
+        out = out.replace(new RegExp('\\{\\{' + k + '\\}\\}', 'g'), v);
+      });
+      return out;
+    },
+
     openManagedAppDetail(ma) {
       this.selectedManagedApp = ma;
       var plus7 = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
@@ -840,6 +1045,7 @@ window.trgarsApp = function () {
         reviewerAffiliation: '',
         acceptDueDate: plus7,
         reviewDueDate: plus21,
+        isReinvite: false,
         customizeEmail: false,
         customSubject: invTpl ? invTpl.Subject_Template : '',
         customBody: invTpl ? invTpl.Body_Template : ''
@@ -859,12 +1065,153 @@ window.trgarsApp = function () {
       };
       this.refreshDecisionEmailDraft();
 
+      var clm = ma.postAward && ma.postAward.reimbursementClaim;
+      var defaultPayout = clm
+        ? (Number(clm.reimbursedAmountVND) > 0
+            ? Number(clm.reimbursedAmountVND)
+            : (Number(clm.requestedReimbursementVND) || Math.min(Number(clm.totalReceiptsVND) || 0, Number(ma.approvedAmountVND) || 0)))
+        : (Number(ma.approvedAmountVND) || 0);
+
+      this.claimReviewForm = {
+        decision: 'REIMBURSED',
+        reimbursedAmountVND: defaultPayout,
+        transferRef: (clm && clm.transferRef) || '',
+        adminNote: (clm && clm.adminNote) || '',
+        sendEmail: true,
+        customizeEmail: false,
+        customSubject: '',
+        customBody: ''
+      };
+      this.refreshClaimEmailDraft();
+
       this.fundingUpdateForm = {
-        fundingStatus: ma.fundingStatus && ma.fundingStatus !== 'NONE' ? ma.fundingStatus : 'PENDING_DISBURSEMENT',
+        fundingStatus: ma.fundingStatus && ma.fundingStatus !== 'NONE' ? ma.fundingStatus : 'AWAITING_RECEIPTS',
         approvedAmountVND: ma.approvedAmountVND > 0 ? ma.approvedAmountVND : ma.requestedAmountVND,
         fundingNote: ma.fundingNote || '',
-        notifyGrantee: true
+        notifyGrantee: false
       };
+    },
+
+    prepareReinviteReviewer(rv) {
+      if (!this.selectedManagedApp || !rv) return;
+      var plus5 = new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10);
+      var plus14 = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
+      var reinvTpl = this.findTemplateByTrigger('REVIEWER_REINVITE') || this.findTemplateByTrigger('REVIEWER_INVITE');
+
+      this.inviteForm = {
+        reviewerName: rv.reviewerName || '',
+        reviewerEmail: rv.reviewerEmail || '',
+        reviewerAffiliation: rv.reviewerAffiliation || '',
+        acceptDueDate: plus5,
+        reviewDueDate: plus14,
+        isReinvite: true,
+        customizeEmail: true,
+        customSubject: reinvTpl ? reinvTpl.Subject_Template : '[Round {{Version}} Review Invitation] Revised Proposal {{AppID}} — {{BatchTitle}}',
+        customBody: reinvTpl ? reinvTpl.Body_Template : ''
+      };
+
+      var box = document.getElementById('invite-reviewer-box');
+      if (box) box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    },
+
+    openThankReviewerModal(ma, rv) {
+      if (!ma || !rv) return;
+      var tpl = this.findTemplateByTrigger('REVIEWER_THANK_YOU');
+      var batchObj = this.managedBatches.find(b => b.batchId === ma.batchId);
+      var senderName = (batchObj && batchObj.senderName) || this.settingsForm.systemSenderName || 'TERECONET Research Grant Secretariat';
+
+      var vars = {
+        RecipientName: rv.reviewerName || rv.reviewerEmail,
+        ReviewerAffiliation: rv.reviewerAffiliation || 'Peer Reviewer',
+        AppID: ma.appId,
+        Version: rv.version,
+        BatchTitle: ma.batchTitle || 'TESS Research Grant',
+        ProjectTitle: ma.projectTitle || '',
+        FocusArea: ma.focusArea || '',
+        SenderName: senderName
+      };
+
+      var defaultSubj = tpl
+        ? this.renderClientMergeVars(tpl.Subject_Template, vars)
+        : ('[Thank You] Peer Review Completed for ' + ma.appId + ' (v' + rv.version + ') — ' + vars.BatchTitle);
+      var defaultBody = tpl
+        ? this.renderClientMergeVars(tpl.Body_Template, vars)
+        : ('Dear ' + vars.RecipientName + ',\n\nThank you sincerely for completing your double-blind peer review of grant proposal ' + ma.appId + ' ("' + vars.ProjectTitle + '", Version v' + rv.version + ') for the ' + vars.BatchTitle + '.\n\nWith warm appreciation,\nDr Tran Thanh Vu\nGrant Lead, ' + senderName);
+
+      this.thankForm = {
+        reviewId: rv.reviewId,
+        reviewerName: rv.reviewerName || rv.reviewerEmail,
+        reviewerEmail: rv.reviewerEmail,
+        subject: defaultSubj,
+        body: defaultBody
+      };
+      this.showThankModal = true;
+    },
+
+    async sendThankYouNow() {
+      this.busy = true;
+      try {
+        await API.call('thankReviewer', {
+          reviewId: this.thankForm.reviewId,
+          customSubject: this.thankForm.subject,
+          customBody: this.thankForm.body
+        });
+        this.showThankModal = false;
+        await this.loadWorkspace();
+        this.notify('Appreciation email sent to ' + this.thankForm.reviewerName + ' (' + this.thankForm.reviewerEmail + ').', 'info');
+      } catch (err) {
+        this.notify(err.message, 'error');
+      } finally {
+        this.busy = false;
+      }
+    },
+
+    toggleClaimEmailCustomize() {
+      this.claimReviewForm.customizeEmail = !this.claimReviewForm.customizeEmail;
+      if (this.claimReviewForm.customizeEmail) {
+        this.refreshClaimEmailDraft();
+      }
+    },
+
+    refreshClaimEmailDraft() {
+      var key = this.claimReviewForm.decision === 'REIMBURSED' ? 'REIMBURSEMENT_PAID' : 'REIMBURSEMENT_REVISION';
+      var tpl = this.findTemplateByTrigger(key);
+      if (tpl) {
+        this.claimReviewForm.customSubject = tpl.Subject_Template;
+        this.claimReviewForm.customBody = tpl.Body_Template;
+      }
+    },
+
+    async submitClaimReviewDecision() {
+      var actionLabel = this.claimReviewForm.decision === 'REIMBURSED'
+        ? ('Approve receipts & record reimbursement of ' + this.formatVND(this.claimReviewForm.reimbursedAmountVND) + ' VND')
+        : 'Request receipt clarification / correction from grantee';
+      if (!confirm(actionLabel + '?')) return;
+
+      this.busy = true;
+      try {
+        await API.call('reviewReimbursementClaim', {
+          appId: this.selectedManagedApp.appId,
+          decision: this.claimReviewForm.decision,
+          reimbursedAmountVND: this.claimReviewForm.reimbursedAmountVND,
+          transferRef: this.claimReviewForm.transferRef,
+          adminNote: this.claimReviewForm.adminNote,
+          sendEmail: this.claimReviewForm.sendEmail,
+          customSubject: this.claimReviewForm.customizeEmail ? this.claimReviewForm.customSubject : '',
+          customBody: this.claimReviewForm.customizeEmail ? this.claimReviewForm.customBody : ''
+        });
+        await this.loadWorkspace();
+        this.notify(
+          this.claimReviewForm.decision === 'REIMBURSED'
+            ? 'Reimbursement recorded and confirmation sent to grantee!'
+            : 'Clarification request sent; grantee can now update and resubmit their receipt claim.',
+          'info'
+        );
+      } catch (err) {
+        this.notify(err.message, 'error');
+      } finally {
+        this.busy = false;
+      }
     },
 
     toggleInviteEmailCustomize() {
@@ -935,6 +1282,7 @@ window.trgarsApp = function () {
           reviewerAffiliation: this.inviteForm.reviewerAffiliation,
           acceptDueDate: this.inviteForm.acceptDueDate,
           reviewDueDate: this.inviteForm.reviewDueDate,
+          isReinvite: Boolean(this.inviteForm.isReinvite),
           customSubject: this.inviteForm.customizeEmail ? this.inviteForm.customSubject : '',
           customBody: this.inviteForm.customizeEmail ? this.inviteForm.customBody : ''
         };

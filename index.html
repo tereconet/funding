@@ -325,10 +325,18 @@
 
                 <div class="flex flex-wrap items-center gap-2">
                   <button @click="openApplicationEditor(app)" class="btn-primary text-xs"
-                          x-text="['DRAFT','REVISION_REQUESTED'].includes(app.appStatus) ? 'Edit / Submit Proposal' : 'View Details & Feedback'"></button>
+                          x-text="app.appStatus === 'REVISION_REQUESTED' ? ('Revise & Resubmit (v' + (app.currentVersion + 1) + ')') : (app.appStatus === 'DRAFT' ? 'Edit / Submit Proposal' : (app.appStatus === 'APPROVED' ? 'Reimbursement & Final Report' : 'View Details & Feedback'))"></button>
                   <button x-show="['DRAFT','SUBMITTED','REVISION_REQUESTED'].includes(app.appStatus)"
                           @click="withdrawMyApp(app.appId)" class="btn-secondary text-xs">Withdraw</button>
                 </div>
+              </div>
+
+              <div x-show="app.appStatus === 'REVISION_REQUESTED'" class="mt-3 p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-950">
+                <strong>Revisions Invited (Next Round v<span x-text="app.currentVersion + 1"></span>):</strong> Click <strong>Revise &amp; Resubmit</strong> to read anonymized reviewer feedback, edit your proposal sections in-place, and include a blinded Revision Response Note.
+              </div>
+
+              <div x-show="app.appStatus === 'APPROVED' && app.fundingStatus === 'CLAIM_REVISION_NEEDED'" class="mt-3 p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-950">
+                <strong>Receipt Clarification Requested:</strong> Please click <strong>Reimbursement &amp; Final Report</strong> to review the Grant Lead's note and update your combined receipt claim.
               </div>
 
               <div x-show="app.fundingNote" class="mt-3 p-3 acad-panel-ice text-xs text-slate-800">
@@ -391,11 +399,146 @@
           </div>
         </div>
 
-        <!-- Post-Award Final Report Box -->
-        <div x-show="appForm.appStatus === 'APPROVED'" class="acad-card p-5 space-y-4">
-          <div>
-            <h3 class="text-base font-bold text-[#00205B]">Approved Grant Deliverables &amp; Disbursement Status</h3>
-            <p class="text-xs text-slate-600 mt-0.5">Funding Status: <strong class="font-mono-code text-blue-800" x-text="appForm.fundingStatus"></strong> &bull; Approved Grant: <strong class="font-mono-code" x-text="formatVND(appForm.approvedAmountVND) + ' VND'"></strong></p>
+        <!-- Post-Award Box 1: One Combined Receipt-Based Reimbursement Claim -->
+        <div x-show="appForm.appStatus === 'APPROVED'" class="acad-card p-6 space-y-4 border-blue-200">
+          <div class="flex flex-wrap items-start justify-between gap-3 tereconet-section-title">
+            <div>
+              <h3 class="text-base font-bold text-[#00205B]">Step 1: Combined Expense Reimbursement Claim (Receipt-Based)</h3>
+              <p class="text-xs font-normal text-slate-500 mt-0.5">Conduct your approved research activities, pay eligible expenses, save all official receipts/invoices, and submit <strong>one combined reimbursement claim</strong> below.</p>
+            </div>
+            <span class="status-badge badge-open font-mono-code" x-text="'STATUS: ' + appForm.fundingStatus"></span>
+          </div>
+
+          <!-- 3-Column Financial Summary -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+            <div class="p-3.5 acad-card-subtle">
+              <span class="text-slate-500 block">Approved Grant Cap</span>
+              <strong class="font-mono-code text-base text-[#00205B]" x-text="formatVND(appForm.approvedAmountVND) + ' VND'"></strong>
+            </div>
+            <div class="p-3.5 acad-card-subtle">
+              <span class="text-slate-500 block">Total Itemized Receipts</span>
+              <strong class="font-mono-code text-base text-slate-900"
+                      x-text="formatVND(isClaimEditable() ? computedClaimTotal() : (appForm.postAward?.reimbursementClaim?.totalReceiptsVND || 0)) + ' VND'"></strong>
+            </div>
+            <div class="p-3.5 acad-panel-ice">
+              <span class="text-[#00205B] font-semibold block" x-text="appForm.postAward?.reimbursementClaim?.status === 'REIMBURSED' ? 'Amount Reimbursed' : 'Reimbursable Payout (Capped)'"></span>
+              <strong class="font-mono-code text-base text-[#00205B]"
+                      x-text="formatVND(appForm.postAward?.reimbursementClaim?.status === 'REIMBURSED' ? appForm.postAward.reimbursementClaim.reimbursedAmountVND : (isClaimEditable() ? computedReimbursablePayout() : (appForm.postAward?.reimbursementClaim?.requestedReimbursementVND || 0))) + ' VND'"></strong>
+            </div>
+          </div>
+
+          <!-- Status Alerts for Clarification / Submitted / Paid -->
+          <div x-show="appForm.postAward?.reimbursementClaim?.status === 'NEEDS_CLARIFICATION'" class="p-4 bg-amber-50 border border-amber-300 rounded-xl text-xs text-amber-950 space-y-1">
+            <div class="font-bold uppercase tracking-wide">Clarification Requested by Grant Lead</div>
+            <div class="whitespace-pre-line" x-text="appForm.postAward?.reimbursementClaim?.adminNote"></div>
+            <div class="text-amber-800 pt-1">Please update your itemized expenses or upload a clarified receipt file below and click <strong>Resubmit Combined Reimbursement Claim</strong>.</div>
+          </div>
+
+          <div x-show="appForm.postAward?.reimbursementClaim?.status === 'SUBMITTED'" class="p-4 acad-panel-ice text-xs text-slate-800 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <strong class="text-[#00205B]">Combined Reimbursement Claim Submitted:</strong>
+              Your receipts (<span class="font-mono-code" x-text="formatVND(appForm.postAward?.reimbursementClaim?.totalReceiptsVND) + ' VND'"></span>) are currently under Grant Lead verification.
+            </div>
+            <button x-show="appForm.postAward?.reimbursementClaim?.receiptFileId"
+                    @click="downloadReceiptBundle(appForm)" type="button" class="btn-secondary text-xs">
+              Download Uploaded Receipts (<span x-text="appForm.postAward?.reimbursementClaim?.receiptFilename"></span>)
+            </button>
+          </div>
+
+          <div x-show="appForm.postAward?.reimbursementClaim?.status === 'REIMBURSED'" class="p-4 bg-green-50 border border-green-200 rounded-xl text-xs text-green-950 flex flex-wrap items-center justify-between gap-3">
+            <div class="space-y-1">
+              <div class="font-bold text-sm text-green-900">Reimbursement Completed (<span class="font-mono-code" x-text="formatVND(appForm.postAward?.reimbursementClaim?.reimbursedAmountVND) + ' VND'"></span>)</div>
+              <div x-show="appForm.postAward?.reimbursementClaim?.transferRef"><strong>Transfer Reference:</strong> <span class="font-mono-code" x-text="appForm.postAward?.reimbursementClaim?.transferRef"></span></div>
+              <div x-show="appForm.postAward?.reimbursementClaim?.adminNote"><strong>Grant Lead Note:</strong> <span x-text="appForm.postAward?.reimbursementClaim?.adminNote"></span></div>
+            </div>
+            <button x-show="appForm.postAward?.reimbursementClaim?.receiptFileId"
+                    @click="downloadReceiptBundle(appForm)" type="button" class="btn-secondary text-xs">
+              Download Receipt File
+            </button>
+          </div>
+
+          <!-- Itemized Expense Lines Editor / Viewer -->
+          <div class="space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <label class="text-xs font-bold text-[#00205B]">Itemized Expenses &amp; Official Receipt Numbers *</label>
+              <div x-show="isClaimEditable()" class="flex flex-wrap gap-2">
+                <button @click="prefillClaimFromBudget()" type="button" class="btn-secondary text-xs py-1 px-2.5">Pre-fill from Proposed Budget</button>
+                <button @click="addClaimItemRow()" type="button" class="btn-ice text-xs py-1 px-2.5">+ Add Receipt Line</button>
+              </div>
+            </div>
+
+            <template x-for="(ci, idx) in claimForm.items" :key="idx">
+              <div class="p-3 acad-card-subtle grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+                <div class="sm:col-span-2">
+                  <label class="text-[11px] font-semibold text-slate-500">Expense Date</label>
+                  <input type="date" x-model="ci.date" :disabled="!isClaimEditable()" class="acad-input text-xs font-mono-code" />
+                </div>
+                <div class="sm:col-span-3">
+                  <label class="text-[11px] font-semibold text-slate-500">Budget Category</label>
+                  <select x-model="ci.category" :disabled="!isClaimEditable()" class="acad-input text-xs">
+                    <template x-for="cat in config.BUDGET_CATEGORIES" :key="cat">
+                      <option :value="cat" x-text="cat"></option>
+                    </template>
+                  </select>
+                </div>
+                <div class="sm:col-span-3">
+                  <label class="text-[11px] font-semibold text-slate-500">Item / Vendor Description *</label>
+                  <input type="text" x-model="ci.description" :disabled="!isClaimEditable()" class="acad-input text-xs" placeholder="e.g., Photocopying 120 survey packs" />
+                </div>
+                <div class="sm:col-span-2">
+                  <label class="text-[11px] font-semibold text-slate-500">Receipt / Invoice No.</label>
+                  <input type="text" x-model="ci.receiptNo" :disabled="!isClaimEditable()" class="acad-input text-xs font-mono-code" placeholder="INV-0042" />
+                </div>
+                <div class="sm:col-span-2 flex gap-1 items-center">
+                  <div class="flex-1">
+                    <label class="text-[11px] font-semibold text-slate-500">Amount (VND) *</label>
+                    <input type="number" min="0" step="1000" x-model.number="ci.amountVND" :disabled="!isClaimEditable()" class="acad-input text-xs font-mono-code font-bold" />
+                  </div>
+                  <button x-show="isClaimEditable() && claimForm.items.length > 1"
+                          @click="claimForm.items.splice(idx, 1)" type="button" class="btn-secondary px-2 py-1.5 text-xs mt-4">&times;</button>
+                </div>
+              </div>
+            </template>
+          </div>
+
+          <!-- Combined Receipt Bundle Upload & Notes -->
+          <div x-show="isClaimEditable()" class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+            <div class="p-4 acad-panel-ice space-y-2">
+              <label class="block text-xs font-bold text-[#00205B]">Upload Combined Receipt File (PDF, ZIP, JPG, or PNG &le; 10 MB) *</label>
+              <p class="text-[11px] text-slate-600">Combine all scanned receipts/invoices into a single PDF or ZIP archive (stored privately for the Grant Lead).</p>
+              <div x-show="appForm.postAward?.reimbursementClaim?.receiptFilename" class="text-xs font-mono-code text-blue-900">
+                Existing File on Record: <strong x-text="appForm.postAward?.reimbursementClaim?.receiptFilename"></strong>
+              </div>
+              <input type="file" accept=".pdf,.zip,.jpg,.jpeg,.png" @change="handleReceiptFileSelect($event)" class="text-xs" />
+            </div>
+
+            <div class="space-y-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Optional Google Drive Folder Link (For High-Res Receipt Scans)</label>
+                <input type="url" x-model="claimForm.receiptFolderUrl" class="acad-input text-xs" placeholder="https://drive.google.com/..." />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Note to Grant Lead (Optional explanation of expenses/variance)</label>
+                <textarea x-model="claimForm.claimantNote" rows="2" class="acad-input text-xs" placeholder="Any helpful notes matching receipts to your approved budget..."></textarea>
+              </div>
+            </div>
+          </div>
+
+          <div x-show="isClaimEditable()" class="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+            <div class="text-xs text-slate-600">
+              Reimbursement will be transferred to your <strong>Part F Bank Account</strong> (<span class="font-mono-code text-[#00205B]" x-text="(appForm.bankDetails?.bankName || 'Unset') + ' • ' + (appForm.bankDetails?.accountNumber || '')"></span>). Verify Part F below if you need to update your bank info first.
+            </div>
+            <button @click="submitCombinedClaim()" :disabled="busy" class="btn-primary text-xs">
+              <span x-text="appForm.postAward?.reimbursementClaim?.status === 'NEEDS_CLARIFICATION' ? 'Resubmit Combined Reimbursement Claim' : 'Submit Combined Reimbursement Claim'"></span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Post-Award Box 2: Final Report & TERECONET Webinar -->
+        <div x-show="appForm.appStatus === 'APPROVED'" class="acad-card p-6 space-y-4">
+          <div class="tereconet-section-title">
+            <h3 class="text-base font-bold text-[#00205B]">Step 2: Final Grant Report &amp; TERECONET Webinar Presentation</h3>
+            <p class="text-xs font-normal text-slate-500 mt-0.5">Upon completing your research study, log your final report summary, outputs acknowledging TERECONET, and webinar presentation availability.</p>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
@@ -643,21 +786,21 @@
           </div>
         </div>
 
-        <!-- PART F: UPFRONT BANK DETAILS (ADMIN-ONLY) -->
+        <!-- PART F: REIMBURSEMENT BANK DETAILS (ADMIN-ONLY) -->
         <div class="acad-card p-6 space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2 tereconet-section-title">
             <div>
-              <h3 class="text-base">Part F: Grant Disbursement Bank Account Details (Admin-Only)</h3>
-              <p class="text-xs font-normal text-slate-500 mt-0.5">Required upfront for single-tranche disbursement upon approval. <strong>Visible exclusively to the Grant Lead</strong>—never shown to reviewers or board coordinators.</p>
+              <h3 class="text-base">Part F: Grant Reimbursement Bank Account Details (Admin-Only)</h3>
+              <p class="text-xs font-normal text-slate-500 mt-0.5">Used to transfer your reimbursement once your combined expense receipts are verified. <strong>Visible exclusively to the Grant Lead</strong>—never shown to reviewers or board coordinators.</p>
             </div>
-            <button x-show="!isAppEditable() && !['FUNDED_ACTIVE','REPORT_SUBMITTED','GRANT_COMPLETED'].includes(appForm.fundingStatus)"
-                    @click="saveUpdatedBankOnly()" type="button" class="btn-secondary text-xs">Update Bank Details</button>
+            <button x-show="!isAppEditable() && !isBankLocked(appForm)"
+                    @click="saveUpdatedBankOnly()" type="button" class="btn-secondary text-xs">Save Updated Bank Details</button>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div>
               <label class="block text-xs font-semibold text-slate-700 mb-1">Bank Name *</label>
               <input list="vn-banks-list" x-model="appForm.bankDetails.bankName"
-                     :disabled="['FUNDED_ACTIVE','REPORT_SUBMITTED','GRANT_COMPLETED'].includes(appForm.fundingStatus)"
+                     :disabled="isBankLocked(appForm)"
                      class="acad-input" placeholder="e.g., Vietcombank" />
               <datalist id="vn-banks-list">
                 <template x-for="bk in config.COMMON_VN_BANKS" :key="bk"><option :value="bk"></option></template>
@@ -666,19 +809,19 @@
             <div>
               <label class="block text-xs font-semibold text-slate-700 mb-1">Branch / City (Optional)</label>
               <input type="text" x-model="appForm.bankDetails.branch"
-                     :disabled="['FUNDED_ACTIVE','REPORT_SUBMITTED','GRANT_COMPLETED'].includes(appForm.fundingStatus)"
+                     :disabled="isBankLocked(appForm)"
                      class="acad-input" placeholder="e.g., Ho Chi Minh City" />
             </div>
             <div>
               <label class="block text-xs font-semibold text-slate-700 mb-1">Account Holder Name (UPPERCASE) *</label>
               <input type="text" x-model="appForm.bankDetails.accountHolder"
-                     :disabled="['FUNDED_ACTIVE','REPORT_SUBMITTED','GRANT_COMPLETED'].includes(appForm.fundingStatus)"
+                     :disabled="isBankLocked(appForm)"
                      class="acad-input uppercase font-mono-code" placeholder="NGUYEN VAN A" />
             </div>
             <div>
               <label class="block text-xs font-semibold text-slate-700 mb-1">Account Number *</label>
               <input type="text" x-model="appForm.bankDetails.accountNumber"
-                     :disabled="['FUNDED_ACTIVE','REPORT_SUBMITTED','GRANT_COMPLETED'].includes(appForm.fundingStatus)"
+                     :disabled="isBankLocked(appForm)"
                      class="acad-input font-mono-code" placeholder="007100..." />
             </div>
           </div>
@@ -778,10 +921,41 @@
             <h2 class="text-xl font-bold text-[#00205B] mt-0.5" x-text="activeReview?.blindedApplication?.projectTitle"></h2>
           </div>
 
-          <div x-show="activeReview?.blindedApplication?.revisionNote" class="acad-panel-ice p-4 text-sm">
-            <strong class="block text-xs uppercase text-[#00205B] mb-1">Applicant's Response to Prior Round Reviews:</strong>
-            <div class="whitespace-pre-line" x-text="activeReview?.blindedApplication?.revisionNote"></div>
+          <div x-show="activeReview?.blindedApplication?.revisionNote" class="acad-panel-ice p-4 text-sm space-y-1">
+            <strong class="block text-xs uppercase text-[#00205B]">Applicant's Blinded Response to Prior Round Reviews (Round v<span x-text="activeReview?.version"></span>):</strong>
+            <div class="whitespace-pre-line text-slate-800" x-text="activeReview?.blindedApplication?.revisionNote"></div>
           </div>
+
+          <!-- Multi-Round Reference Panel for Returning 2nd / 3rd Round Reviewers -->
+          <details x-show="(activeReview?.myPriorReviews && activeReview.myPriorReviews.length > 0) || (activeReview?.blindedApplication?.blindedHistory && activeReview.blindedApplication.blindedHistory.length > 0)"
+                   class="acad-card-subtle p-4 text-xs space-y-3">
+            <summary class="font-bold uppercase tracking-wider text-[#00205B] cursor-pointer">
+              View Prior Round Reference (Your Previous Review &amp; Archived Proposal Versions)
+            </summary>
+            <div class="pt-2 space-y-3">
+              <template x-for="pr in (activeReview?.myPriorReviews || [])" :key="'mypr-' + pr.version">
+                <div class="p-3.5 bg-white border border-blue-200 rounded-lg space-y-1.5">
+                  <div class="flex flex-wrap justify-between gap-2 font-bold text-[#00205B]">
+                    <span x-text="'Your Submitted Review for Round v' + pr.version"></span>
+                    <span class="font-mono-code" x-text="'Score: ' + (pr.scores?.totalScore || '-') + '/20 • ' + pr.recommendation"></span>
+                  </div>
+                  <div class="whitespace-pre-line text-slate-700" x-text="pr.commentsToApplicant"></div>
+                </div>
+              </template>
+
+              <template x-for="hist in (activeReview?.blindedApplication?.blindedHistory || [])" :key="'bhist-' + hist.version">
+                <div class="p-3.5 bg-white border border-slate-200 rounded-lg space-y-1.5 text-slate-700">
+                  <div class="font-bold text-slate-900" x-text="'Archived Blinded Proposal — Version v' + hist.version + ': ' + hist.projectTitle"></div>
+                  <div><strong>Prior Rationale:</strong> <span class="whitespace-pre-line" x-text="hist.proposal?.rationale"></span></div>
+                  <div><strong>Prior Research Questions:</strong> <span class="whitespace-pre-line" x-text="hist.proposal?.researchQuestions"></span></div>
+                  <div><strong>Prior Methodology (Participants / Instruments / Procedure):</strong>
+                    <div class="whitespace-pre-line mt-0.5" x-text="(hist.proposal?.participants || '') + '\n---\n' + (hist.proposal?.instruments || '') + '\n---\n' + (hist.proposal?.procedure || '')"></div>
+                  </div>
+                  <div><strong>Prior Requested Budget:</strong> <span class="font-mono-code" x-text="formatVND(hist.requestedAmountVND) + ' VND'"></span></div>
+                </div>
+              </template>
+            </div>
+          </details>
 
           <div class="space-y-4 text-sm text-slate-800 leading-relaxed">
             <div><strong class="block text-xs uppercase text-slate-500">1. Context, Rationale &amp; Significance</strong><div class="mt-1 whitespace-pre-line acad-card-subtle p-3.5" x-text="activeReview?.blindedApplication?.proposal?.rationale"></div></div>
@@ -972,8 +1146,8 @@
             <div class="text-sm font-bold text-slate-900 mt-1" x-text="mb.title"></div>
             <div class="mt-3 pt-2.5 border-t border-slate-100 grid grid-cols-3 gap-2 text-xs font-mono-code">
               <div><span class="text-slate-400 block text-[10px]">POOL</span><strong x-text="formatVND(mb.totalPoolVND)"></strong></div>
-              <div><span class="text-slate-400 block text-[10px]">APPROVED</span><strong class="text-blue-700" x-text="formatVND(mb.committedVND)"></strong></div>
-              <div><span class="text-slate-400 block text-[10px]">DISBURSED</span><strong class="text-slate-900" x-text="formatVND(mb.disbursedVND)"></strong></div>
+              <div><span class="text-slate-400 block text-[10px]">APPROVED CAP</span><strong class="text-blue-700" x-text="formatVND(mb.committedVND)"></strong></div>
+              <div><span class="text-slate-400 block text-[10px]">REIMBURSED</span><strong class="text-slate-900" x-text="formatVND(mb.disbursedVND)"></strong></div>
             </div>
           </div>
         </template>
@@ -1014,7 +1188,7 @@
                       <div class="space-y-1">
                         <template x-for="rv in ma.reviews" :key="rv.reviewId">
                           <div>
-                            <span class="font-mono-code" x-text="rv.reviewerSlot + ':'"></span>
+                            <span class="font-mono-code" x-text="rv.reviewerSlot + ' (v' + rv.version + '):'"></span>
                             <span class="status-badge" :class="rv.isOverdue ? 'badge-slate-dark' : 'badge-ice'"
                                   x-text="rv.status + (rv.scores?.totalScore ? ' (' + rv.scores.totalScore + '/20)' : '') + (rv.isOverdue ? ' OVERDUE' : '')"></span>
                           </div>
@@ -1112,20 +1286,42 @@
                 </details>
               </div>
 
-              <!-- Reviewer Invitations + Custom Email Preview -->
+              <!-- Reviewer Invitations, Thank-You Dispatch & Multi-Round Re-Invitations -->
               <div class="acad-card p-6 space-y-4">
-                <h3 class="text-base tereconet-section-title">Double-Blind Peer Reviewers</h3>
+                <div class="flex flex-wrap items-center justify-between gap-2 tereconet-section-title">
+                  <h3 class="text-base">Double-Blind Peer Reviewers (All Rounds)</h3>
+                  <span class="text-xs font-mono-code text-slate-500" x-text="'Current Proposal Round: v' + selectedManagedApp.currentVersion"></span>
+                </div>
+
+                <div x-show="selectedManagedApp.reviews.length === 0" class="text-xs text-slate-500">No reviewers invited yet.</div>
+
                 <div class="space-y-3">
                   <template x-for="rv in selectedManagedApp.reviews" :key="rv.reviewId">
                     <div class="p-4 acad-card-subtle space-y-2 text-xs">
                       <div class="flex flex-wrap justify-between items-center gap-2">
                         <div>
-                          <strong class="font-mono-code text-[#00205B]" x-text="rv.reviewerSlot + ' (v' + rv.version + ')'"></strong> —
-                          <strong x-text="rv.reviewerName"></strong> (<span x-text="rv.reviewerEmail"></span>)
+                          <span class="status-badge mr-1" :class="Number(rv.version) === Number(selectedManagedApp.currentVersion) ? 'badge-navy' : 'badge-ice'"
+                                x-text="'Round v' + rv.version + ' • ' + rv.reviewerSlot"></span>
+                          <strong x-text="rv.reviewerName"></strong> (<span class="font-mono-code" x-text="rv.reviewerEmail"></span>)
                           <span class="text-slate-400 ml-1" x-text="'Due: ' + (formatCleanDate(rv.reviewDueDate) || '-')"></span>
                         </div>
-                        <div class="flex items-center gap-2">
+                        <div class="flex flex-wrap items-center gap-2">
                           <span class="status-badge badge-royal" x-text="rv.status + (rv.scores?.totalScore ? ' • ' + rv.scores.totalScore + '/20 • ' + rv.recommendation : '')"></span>
+
+                          <span x-show="rv.thankedAt" class="status-badge badge-open" :title="'Thanked at ' + formatShortDate(rv.thankedAt)">
+                            &#10003; Thanked
+                          </span>
+
+                          <button x-show="rv.status === 'SUBMITTED'"
+                                  @click="openThankReviewerModal(selectedManagedApp, rv)"
+                                  class="btn-ice py-1 px-2.5 text-[11px]"
+                                  x-text="rv.thankedAt ? 'Re-send Thank-You' : 'Thank Reviewer'"></button>
+
+                          <button x-show="canReinviteReviewerRow(selectedManagedApp, rv)"
+                                  @click="prepareReinviteReviewer(rv)"
+                                  class="btn-primary py-1 px-2.5 text-[11px]"
+                                  x-text="'+ Re-Invite for Round v' + selectedManagedApp.currentVersion"></button>
+
                           <button x-show="['INVITED','ACCEPTED'].includes(rv.status)"
                                   @click="openReminderModal(rv.reviewerEmail, '[Reminder] TERECONET Grant Review (' + selectedManagedApp.appId + ')', rv.reviewId)"
                                   class="btn-secondary py-1 px-2 text-[11px]">Send Reminder</button>
@@ -1142,10 +1338,27 @@
                   </template>
                 </div>
 
-                <!-- Invite Reviewer Form + Optional Email Template Preview/Override -->
-                <div x-show="['SUBMITTED','UNDER_REVIEW'].includes(selectedManagedApp.appStatus)" class="pt-3 border-t border-slate-100 space-y-3">
+                <!-- Invite / Re-Invite Reviewer Form -->
+                <div id="invite-reviewer-box" x-show="['SUBMITTED','UNDER_REVIEW'].includes(selectedManagedApp.appStatus)" class="pt-3 border-t border-slate-100 space-y-3">
+                  <!-- Quick 1-Click Re-Invite Bar for Round 2 / Round 3 -->
+                  <div x-show="getPriorRoundReviewersForReinvite(selectedManagedApp).length > 0"
+                       class="p-3 acad-panel-ice flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div>
+                      <strong class="text-[#00205B]" x-text="'Round v' + selectedManagedApp.currentVersion + ' Re-Invitation Helper:'"></strong>
+                      Click a prior-round reviewer to auto-fill a Round <span x-text="'v' + selectedManagedApp.currentVersion"></span> review invitation:
+                    </div>
+                    <div class="flex flex-wrap gap-1.5">
+                      <template x-for="prv in getPriorRoundReviewersForReinvite(selectedManagedApp)" :key="'reinv-' + prv.reviewId">
+                        <button type="button" @click="prepareReinviteReviewer(prv)"
+                                class="btn-secondary py-1 px-2.5 text-xs"
+                                x-text="'Re-invite ' + (prv.reviewerName || prv.reviewerEmail) + ' (' + prv.reviewerSlot + ')'"></button>
+                      </template>
+                    </div>
+                  </div>
+
                   <div class="flex flex-wrap items-center justify-between gap-2">
-                    <span class="text-xs font-bold text-[#00205B]">Invite Reviewer via Email</span>
+                    <span class="text-xs font-bold text-[#00205B]"
+                          x-text="inviteForm.isReinvite ? ('Re-Invite Returning Reviewer for Round v' + selectedManagedApp.currentVersion) : ('Invite Reviewer for Round v' + selectedManagedApp.currentVersion)"></span>
                     <button type="button" @click="toggleInviteEmailCustomize()" class="text-xs text-blue-700 underline">
                       <span x-text="inviteForm.customizeEmail ? 'Hide Email Template Preview' : 'Preview / Customize Invitation Email'"></span>
                     </button>
@@ -1159,12 +1372,18 @@
                   </div>
 
                   <div x-show="inviteForm.customizeEmail" class="p-3.5 acad-panel-ice space-y-2 text-xs">
-                    <div class="font-semibold text-[#00205B]">Customize Outgoing Reviewer Invitation Email (Supports {{ActionLink}}, {{RecipientName}}, etc.)</div>
+                    <div class="font-semibold text-[#00205B]">Customize Outgoing Reviewer Invitation Email (Supports {{ActionLink}}, {{RecipientName}}, {{Version}}, etc.)</div>
                     <input type="text" x-model="inviteForm.customSubject" class="acad-input text-xs" placeholder="Email Subject" />
                     <textarea x-model="inviteForm.customBody" rows="6" class="acad-input text-xs font-mono-code"></textarea>
                   </div>
 
-                  <button @click="sendReviewerInvitation()" :disabled="busy" class="btn-primary text-xs">Send Email Invitation</button>
+                  <div class="flex items-center gap-2">
+                    <button @click="sendReviewerInvitation()" :disabled="busy" class="btn-primary text-xs"
+                            x-text="inviteForm.isReinvite ? ('Send Round v' + selectedManagedApp.currentVersion + ' Re-Invitation') : 'Send Email Invitation'"></button>
+                    <button x-show="inviteForm.isReinvite" type="button"
+                            @click="openManagedAppDetail(selectedManagedApp)"
+                            class="btn-secondary text-xs">Reset to New Reviewer</button>
+                  </div>
                 </div>
               </div>
 
@@ -1227,29 +1446,137 @@
 
                   <button @click="submitAdminDecision()" :disabled="busy" class="btn-navy text-xs">Record Final Decision &amp; Email Applicant</button>
 
-                  <!-- Disbursement Status Updater -->
+                  <!-- Combined Receipt-Based Reimbursement Verification & Payout -->
                   <div x-show="selectedManagedApp.appStatus === 'APPROVED'" class="pt-4 mt-4 border-t border-slate-200 space-y-3">
-                    <div class="text-xs font-bold text-[#00205B]">Single-Tranche Disbursement &amp; Grant Completion Status</div>
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <select x-model="fundingUpdateForm.fundingStatus" class="acad-input text-xs font-mono-code">
-                        <option value="PENDING_DISBURSEMENT">PENDING_DISBURSEMENT</option>
-                        <option value="FUNDED_ACTIVE">FUNDED_ACTIVE (Disbursed)</option>
-                        <option value="REPORT_SUBMITTED">REPORT_SUBMITTED</option>
-                        <option value="GRANT_COMPLETED">GRANT_COMPLETED</option>
-                      </select>
-                      <input type="number" step="10000" x-model.number="fundingUpdateForm.approvedAmountVND" class="acad-input text-xs font-mono-code" placeholder="Approved VND" />
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <div class="text-xs font-bold text-[#00205B]">Receipt-Based Reimbursement Claim &amp; Payout</div>
+                      <span class="status-badge badge-open font-mono-code text-[11px]"
+                            x-text="selectedManagedApp.postAward?.reimbursementClaim?.status || 'NO_CLAIM_YET'"></span>
                     </div>
-                    <input type="text" x-model="fundingUpdateForm.fundingNote" class="acad-input text-xs" placeholder="Updated Funding / Bank Transfer Reference Note..." />
-                    <label class="flex items-center gap-2 text-xs">
-                      <input type="checkbox" x-model="fundingUpdateForm.notifyGrantee" />
-                      <span>Send Disbursement Confirmation Email when set to FUNDED_ACTIVE</span>
-                    </label>
-                    <button @click="saveFundingLifecycleUpdate()" :disabled="busy" class="btn-primary text-xs">Update Funding Status &amp; Note</button>
+
+                    <div x-show="!selectedManagedApp.postAward?.reimbursementClaim" class="p-3 acad-card-subtle text-xs text-slate-600">
+                      Grantee has not submitted their combined receipt reimbursement claim yet (Status: <strong class="font-mono-code" x-text="selectedManagedApp.fundingStatus"></strong>).
+                    </div>
+
+                    <template x-if="selectedManagedApp.postAward?.reimbursementClaim">
+                      <div class="p-3.5 acad-panel-ice space-y-3 text-xs">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <strong>Total Receipts Claimed:</strong>
+                            <span class="font-mono-code font-bold text-[#00205B]" x-text="formatVND(selectedManagedApp.postAward.reimbursementClaim.totalReceiptsVND) + ' VND'"></span>
+                            &bull; <strong>Capped Payout:</strong>
+                            <span class="font-mono-code font-bold text-blue-800" x-text="formatVND(selectedManagedApp.postAward.reimbursementClaim.requestedReimbursementVND) + ' VND'"></span>
+                          </div>
+                          <div class="flex flex-wrap gap-1.5">
+                            <button x-show="selectedManagedApp.postAward.reimbursementClaim.receiptFileId"
+                                    @click="downloadReceiptBundle(selectedManagedApp)" type="button" class="btn-primary py-1 px-2.5 text-[11px]">
+                              Download Receipts (<span x-text="selectedManagedApp.postAward.reimbursementClaim.receiptFilename"></span>)
+                            </button>
+                            <a x-show="selectedManagedApp.postAward.reimbursementClaim.receiptFolderUrl"
+                               :href="selectedManagedApp.postAward.reimbursementClaim.receiptFolderUrl" target="_blank"
+                               class="btn-secondary py-1 px-2.5 text-[11px]">Open Drive Folder &nearr;</a>
+                          </div>
+                        </div>
+
+                        <!-- Itemized Receipts Table -->
+                        <div class="bg-white rounded-lg border border-blue-200 overflow-x-auto">
+                          <table class="acad-table">
+                            <thead>
+                              <tr><th>Date</th><th>Item / Vendor &amp; Category</th><th>Receipt No.</th><th>Amount (VND)</th></tr>
+                            </thead>
+                            <tbody>
+                              <template x-for="(ci, cidx) in (selectedManagedApp.postAward.reimbursementClaim.items || [])" :key="cidx">
+                                <tr>
+                                  <td class="font-mono-code text-[11px] whitespace-nowrap" x-text="ci.date || '-'"></td>
+                                  <td class="text-xs"><strong x-text="ci.description"></strong><div class="text-[11px] text-slate-500" x-text="ci.category"></div></td>
+                                  <td class="font-mono-code text-[11px]" x-text="ci.receiptNo || '-'"></td>
+                                  <td class="font-mono-code text-xs font-bold whitespace-nowrap" x-text="formatVND(ci.amountVND)"></td>
+                                </tr>
+                              </template>
+                            </tbody>
+                          </table>
+                        </div>
+
+                        <div x-show="selectedManagedApp.postAward.reimbursementClaim.claimantNote" class="p-2.5 bg-white rounded border border-slate-200">
+                          <strong>Grantee Note:</strong> <span class="whitespace-pre-line" x-text="selectedManagedApp.postAward.reimbursementClaim.claimantNote"></span>
+                        </div>
+
+                        <!-- Admin Verification Form -->
+                        <div class="pt-2 border-t border-blue-200 space-y-2.5">
+                          <div class="flex items-center justify-between">
+                            <span class="font-bold text-[#00205B]">Verify Receipts &amp; Record Payout</span>
+                            <button type="button" @click="toggleClaimEmailCustomize()" class="text-[11px] text-blue-700 underline"
+                                    x-text="claimReviewForm.customizeEmail ? 'Hide Email Preview' : 'Customize Email'"></button>
+                          </div>
+
+                          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <div>
+                              <label class="block text-[11px] font-semibold text-slate-700 mb-0.5">Verification Outcome *</label>
+                              <select x-model="claimReviewForm.decision" @change="refreshClaimEmailDraft()" class="acad-input text-xs font-semibold">
+                                <option value="REIMBURSED">Approve Receipts &amp; Mark Reimbursed</option>
+                                <option value="NEEDS_CLARIFICATION">Request Receipt Clarification / Revision</option>
+                              </select>
+                            </div>
+                            <div x-show="claimReviewForm.decision === 'REIMBURSED'">
+                              <label class="block text-[11px] font-semibold text-slate-700 mb-0.5">Amount Reimbursed (VND) *</label>
+                              <input type="number" step="1000" x-model.number="claimReviewForm.reimbursedAmountVND" class="acad-input text-xs font-mono-code font-bold" />
+                            </div>
+                          </div>
+
+                          <div x-show="claimReviewForm.decision === 'REIMBURSED'">
+                            <label class="block text-[11px] font-semibold text-slate-700 mb-0.5">Bank Transfer Reference / Date</label>
+                            <input type="text" x-model="claimReviewForm.transferRef" class="acad-input text-xs font-mono-code" placeholder="e.g., VCB FT26342... on 08/12/2026" />
+                          </div>
+
+                          <div>
+                            <label class="block text-[11px] font-semibold text-slate-700 mb-0.5"
+                                   x-text="claimReviewForm.decision === 'NEIMBURSED' ? 'Admin Note' : (claimReviewForm.decision === 'NEEDS_CLARIFICATION' ? 'Clarification Instructions for Grantee *' : 'Grant Lead Note (Included in Email)')"></label>
+                            <textarea x-model="claimReviewForm.adminNote" rows="2" class="acad-input text-xs"
+                                      placeholder="e.g., All receipts verified and reimbursed in full to registered bank account."></textarea>
+                          </div>
+
+                          <div x-show="claimReviewForm.customizeEmail" class="p-2.5 bg-white rounded-lg border border-blue-200 space-y-2">
+                            <input type="text" x-model="claimReviewForm.customSubject" class="acad-input text-xs" placeholder="Email Subject" />
+                            <textarea x-model="claimReviewForm.customBody" rows="5" class="acad-input text-xs font-mono-code"></textarea>
+                          </div>
+
+                          <label class="flex items-center gap-2 text-xs">
+                            <input type="checkbox" x-model="claimReviewForm.sendEmail" />
+                            <span>Email reimbursement outcome notification to grantee</span>
+                          </label>
+
+                          <button @click="submitClaimReviewDecision()" :disabled="busy" class="btn-navy text-xs w-full">
+                            <span x-text="claimReviewForm.decision === 'REIMBURSED' ? 'Confirm Reimbursement Paid & Notify Grantee' : 'Send Receipt Clarification Request'"></span>
+                          </button>
+                        </div>
+                      </div>
+                    </template>
+
+                    <!-- Manual Lifecycle Override & Final Report Viewer -->
+                    <details class="acad-card-subtle p-3 text-xs">
+                      <summary class="font-semibold text-slate-700 cursor-pointer">Manual Grant Lifecycle Status Override / Closeout</summary>
+                      <div class="pt-3 space-y-2">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <select x-model="fundingUpdateForm.fundingStatus" class="acad-input text-xs font-mono-code">
+                            <option value="AWAITING_RECEIPTS">AWAITING_RECEIPTS</option>
+                            <option value="CLAIM_SUBMITTED">CLAIM_SUBMITTED</option>
+                            <option value="CLAIM_REVISION_NEEDED">CLAIM_REVISION_NEEDED</option>
+                            <option value="REIMBURSED">REIMBURSED</option>
+                            <option value="REPORT_SUBMITTED">REPORT_SUBMITTED</option>
+                            <option value="GRANT_COMPLETED">GRANT_COMPLETED (Closed Out)</option>
+                          </select>
+                          <input type="number" step="10000" x-model.number="fundingUpdateForm.approvedAmountVND" class="acad-input text-xs font-mono-code" placeholder="Approved Cap VND" />
+                        </div>
+                        <input type="text" x-model="fundingUpdateForm.fundingNote" class="acad-input text-xs" placeholder="Funding / Closeout Note..." />
+                        <button @click="saveFundingLifecycleUpdate()" :disabled="busy" class="btn-secondary text-xs">Save Lifecycle Override</button>
+                      </div>
+                    </details>
 
                     <div x-show="selectedManagedApp.postAward?.finalSummary" class="acad-panel-ice p-3 text-xs space-y-1">
                       <strong>Grantee Final Report &amp; Webinar Log:</strong>
                       <div><strong>Webinar:</strong> <span x-text="selectedManagedApp.postAward?.webinarDate"></span></div>
                       <div x-show="selectedManagedApp.postAward?.finalReportUrl"><strong>Report URL:</strong> <a :href="selectedManagedApp.postAward?.finalReportUrl" target="_blank" class="underline text-blue-800" x-text="selectedManagedApp.postAward?.finalReportUrl"></a></div>
+                      <div x-show="selectedManagedApp.postAward?.outputsCitation"><strong>Outputs / Citation:</strong> <span x-text="selectedManagedApp.postAward?.outputsCitation"></span></div>
                       <div class="whitespace-pre-line" x-text="selectedManagedApp.postAward?.finalSummary"></div>
                     </div>
                   </div>
@@ -1626,6 +1953,37 @@
       <div class="flex justify-end gap-2 pt-2">
         <button @click="showReminderModal = false" class="btn-secondary text-xs">Cancel</button>
         <button @click="sendReminderNow()" :disabled="busy" class="btn-primary text-xs">Send Email</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================================================================== -->
+  <!-- MODAL 4: THANK REVIEWER APPRECIATION EMAIL MODAL                     -->
+  <!-- ==================================================================== -->
+  <div x-show="showThankModal" x-cloak class="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4 no-print"
+       @click.self="showThankModal = false">
+    <div class="acad-card max-w-xl w-full p-6 space-y-4">
+      <div class="flex items-center justify-between tereconet-section-title">
+        <h3 class="text-base">Send Thank-You &amp; Review Confirmation Email</h3>
+        <button @click="showThankModal = false" class="text-slate-400 hover:text-slate-800 text-lg">&times;</button>
+      </div>
+      <div class="space-y-3 text-xs">
+        <div class="p-3 acad-panel-ice flex flex-wrap justify-between gap-2">
+          <span><strong>Reviewer:</strong> <span x-text="thankForm.reviewerName"></span></span>
+          <span class="font-mono-code text-[#00205B]" x-text="thankForm.reviewerEmail"></span>
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Email Subject *</label>
+          <input type="text" x-model="thankForm.subject" class="acad-input text-xs" />
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Appreciation Message Body *</label>
+          <textarea x-model="thankForm.body" rows="10" class="acad-input text-xs leading-relaxed"></textarea>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button @click="showThankModal = false" class="btn-secondary text-xs">Cancel</button>
+        <button @click="sendThankYouNow()" :disabled="busy" class="btn-primary text-xs">Send Thank-You Email</button>
       </div>
     </div>
   </div>

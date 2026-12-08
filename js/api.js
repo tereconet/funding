@@ -1,5 +1,5 @@
 /**
- * TRGARS v2.0 — GAS Transport Layer & File Helpers
+ * TRGARS v3.0 — GAS Transport Layer & File Helpers
  */
 window.TRGARS_API = (function () {
   function isBackendConfigured() {
@@ -76,6 +76,44 @@ window.TRGARS_API = (function () {
     });
   }
 
+
+  function encodeReceiptFile(file) {
+    return new Promise(function (resolve, reject) {
+      if (!file) return resolve(null);
+      var lowerName = String(file.name || '').toLowerCase();
+      var mime = String(file.type || '').toLowerCase();
+      var validExt = lowerName.endsWith('.pdf') || lowerName.endsWith('.zip') ||
+                     lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg') || lowerName.endsWith('.png');
+      var allowedMimes = ['application/pdf', 'image/jpeg', 'image/jpg', 'image/png', 'application/zip', 'application/x-zip-compressed'];
+      if (allowedMimes.indexOf(mime) === -1 && !validExt) {
+        return reject(new Error('Combined Receipt File must be a PDF, ZIP, JPG, or PNG file.'));
+      }
+      if (file.size > 10 * 1024 * 1024) {
+        return reject(new Error('Combined Receipt File must be 10 MB or smaller (or share a Google Drive folder link).'));
+      }
+      if (!mime || mime === 'application/octet-stream') {
+        if (lowerName.endsWith('.zip')) mime = 'application/zip';
+        else if (lowerName.endsWith('.pdf')) mime = 'application/pdf';
+        else if (lowerName.endsWith('.png')) mime = 'image/png';
+        else mime = 'image/jpeg';
+      }
+      var reader = new FileReader();
+      reader.onload = function () {
+        var resultStr = String(reader.result || '');
+        var commaIdx = resultStr.indexOf(',');
+        resolve({
+          filename: file.name,
+          mimeType: mime,
+          base64: commaIdx !== -1 ? resultStr.slice(commaIdx + 1) : resultStr
+        });
+      };
+      reader.onerror = function () {
+        reject(new Error('Could not read the selected receipt file.'));
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
   function triggerBase64Download(base64, mimeType, filename) {
     var byteChars = atob(base64);
     var byteArrays = [];
@@ -104,6 +142,7 @@ window.TRGARS_API = (function () {
     isBackendConfigured: isBackendConfigured,
     call: call,
     encodeProofFile: encodeProofFile,
+    encodeReceiptFile: encodeReceiptFile,
     triggerBase64Download: triggerBase64Download
   };
 })();
