@@ -1,5 +1,5 @@
 /**
- * TRGARS v3.0 — GAS Transport Layer & File Helpers
+ * TRGARS v3.1 — GAS Transport Layer & File Helpers (Proofs, Receipts, Publication PDFs & Portraits)
  */
 window.TRGARS_API = (function () {
   function isBackendConfigured() {
@@ -138,11 +138,78 @@ window.TRGARS_API = (function () {
     }, 500);
   }
 
+
+  function encodePublicationPdf(file) {
+    return new Promise(function (resolve, reject) {
+      if (!file) return resolve(null);
+      var lowerName = String(file.name || '').toLowerCase();
+      var mime = String(file.type || '').toLowerCase();
+      if (mime !== 'application/pdf' && !lowerName.endsWith('.pdf')) {
+        return reject(new Error('Publication proof must be a PDF file (.pdf).'));
+      }
+      if (file.size > 10 * 1024 * 1024) {
+        return reject(new Error('Publication PDF proof must be 10 MB or smaller.'));
+      }
+      var reader = new FileReader();
+      reader.onload = function () {
+        var resultStr = String(reader.result || '');
+        var commaIdx = resultStr.indexOf(',');
+        resolve({
+          filename: file.name,
+          mimeType: 'application/pdf',
+          base64: commaIdx !== -1 ? resultStr.slice(commaIdx + 1) : resultStr
+        });
+      };
+      reader.onerror = function () {
+        reject(new Error('Could not read the selected PDF proof file.'));
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function encodePortraitImage(file) {
+    return new Promise(function (resolve, reject) {
+      if (!file) return resolve(null);
+      var lowerName = String(file.name || '').toLowerCase();
+      var mime = String(file.type || '').toLowerCase();
+      var allowed = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+      var validExt = lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg') ||
+                     lowerName.endsWith('.png') || lowerName.endsWith('.webp');
+      if (allowed.indexOf(mime) === -1 && !validExt) {
+        return reject(new Error('Author portrait must be a JPG, PNG, or WEBP image.'));
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        return reject(new Error('Author portrait file must be 5 MB or smaller (or paste a Google Drive link).'));
+      }
+      if (!mime || mime === 'application/octet-stream') {
+        if (lowerName.endsWith('.png')) mime = 'image/png';
+        else if (lowerName.endsWith('.webp')) mime = 'image/webp';
+        else mime = 'image/jpeg';
+      }
+      var reader = new FileReader();
+      reader.onload = function () {
+        var resultStr = String(reader.result || '');
+        var commaIdx = resultStr.indexOf(',');
+        resolve({
+          filename: file.name,
+          mimeType: mime,
+          base64: commaIdx !== -1 ? resultStr.slice(commaIdx + 1) : resultStr
+        });
+      };
+      reader.onerror = function () {
+        reject(new Error('Could not read the selected author portrait image.'));
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
   return {
     isBackendConfigured: isBackendConfigured,
     call: call,
     encodeProofFile: encodeProofFile,
     encodeReceiptFile: encodeReceiptFile,
+    encodePublicationPdf: encodePublicationPdf,
+    encodePortraitImage: encodePortraitImage,
     triggerBase64Download: triggerBase64Download
   };
 })();

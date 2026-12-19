@@ -1,5 +1,5 @@
 /**
- * TRGARS v3.0 — Alpine.js Application Store & State Machine
+ * TRGARS v3.1 — Alpine.js Application Store & State Machine (+ Publication & Educational Impact Reporting)
  * Includes:
  * - Official TERECONET Sign-In Modal + Google Identity Services
  * - Evergreen Multi-Year Call Editor & Vietnam Timezone Date Formatting
@@ -28,6 +28,57 @@ window.trgarsApp = function () {
       }
     }
     return s;
+  }
+
+
+  function formatDDMMYYYY(val) {
+    var clean = cleanDateStr(val);
+    if (!clean) return '';
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(clean);
+    if (m) return m[3] + '/' + m[2] + '/' + m[1];
+    return clean;
+  }
+
+  function emptyPubReportForm(user, defaultApp) {
+    var hasApp = Boolean(defaultApp && defaultApp.appId);
+    return {
+      pubId: '',
+      status: 'SUBMITTED',
+      grantOrigin: hasApp ? 'PORTAL_GRANT' : 'PRE_PORTAL_GRANT',
+      appId: hasApp ? defaultApp.appId : '',
+      legacyGrantInfo: {
+        grantProgram: 'TESS Research Grant (Pre-Portal)',
+        awardPeriod: '',
+        projectTitle: '',
+        grantCodeOrNote: ''
+      },
+      submitterName: (user && user.fullName) || '',
+      submitterAffiliation: (user && user.affiliation) || '',
+      outputType: (CFG.PUBLICATION_OUTPUT_TYPES && CFG.PUBLICATION_OUTPUT_TYPES[0]) || 'Peer-Reviewed Journal Article',
+      publicationTitle: '',
+      authorsText: (user && user.fullName) || '',
+      venuePublisher: '',
+      publicationDate: '',
+      doiOrUrl: '',
+      fullCitation: '',
+      hasAcknowledgement: true,
+      acknowledgementText: 'This research was supported by the TESS Research Grant awarded by the TESOL Research Collaboration Network (TERECONET).',
+      educationalImpact: {
+        classroomLearnerImpact: '',
+        teacherPracticeImpact: '',
+        broaderEducationalTakeaway: '',
+        fanpageQuote: ''
+      },
+      authorBio: '',
+      portraitUrl: '',
+      hasPortraitFile: false,
+      portraitFilename: '',
+      hasPdfProof: false,
+      pdfProofFilename: '',
+      fanpageConsent: true,
+      adminNote: '',
+      fanpagePostUrl: ''
+    };
   }
 
   function callDetailsToTextObj(cd) {
@@ -175,6 +226,8 @@ window.trgarsApp = function () {
     googleClientId: CFG.FALLBACK_GOOGLE_CLIENT_ID || '',
     publicBatches: [CFG.DEFAULT_PUBLIC_BATCH],
     selectedPublicBatchId: CFG.DEFAULT_PUBLIC_BATCH.batchId,
+    featuredPublications: [],
+    postLoginTab: '',
 
     user: null,
     showSignInModal: false,
@@ -184,6 +237,8 @@ window.trgarsApp = function () {
     showThankModal: false,
     pendingProofFileObj: null,
     pendingReceiptFileObj: null,
+    pendingPubPdfObj: null,
+    pendingPortraitFileObj: null,
 
     profileForm: {
       fullName: '',
@@ -204,6 +259,10 @@ window.trgarsApp = function () {
       finalSummary: '',
       outputsCitation: ''
     },
+
+    myPublicationReports: [],
+    editingPubReport: false,
+    pubForm: emptyPubReportForm(null, null),
 
     activeReviewToken: '',
     myReviews: [],
@@ -237,6 +296,14 @@ window.trgarsApp = function () {
     managedBatches: [],
     managedApplications: [],
     selectedManagedApp: null,
+    managedPublicationReports: [],
+    selectedManagedPub: null,
+    pubReviewForm: {
+      status: 'VERIFIED',
+      adminNote: '',
+      fanpagePostUrl: '',
+      sendEmail: true
+    },
     adminConsole: null,
 
     inviteForm: {
@@ -325,8 +392,18 @@ window.trgarsApp = function () {
       return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
     },
 
+    get approvedMyGrants() {
+      return (this.myApplications || []).filter(function (a) {
+        return a.appStatus === 'APPROVED';
+      });
+    },
+
     formatCleanDate(val) {
       return cleanDateStr(val);
+    },
+
+    formatDisplayDate(val) {
+      return formatDDMMYYYY(val);
     },
 
     formatShortDate(iso) {
@@ -431,9 +508,15 @@ window.trgarsApp = function () {
     switchTab(tab) {
       this.activeTab = tab;
       if (tab !== 'MY_GRANTS') this.editingApp = null;
+      if (tab !== 'MY_PUBLICATIONS') this.editingPubReport = false;
       if (tab === 'PUBLIC_CALL') {
         this.$nextTick(() => this.renderGoogleButtons());
       }
+    },
+
+    promptSignInForPublications() {
+      this.postLoginTab = 'MY_PUBLICATIONS';
+      this.openSignInModal();
     },
 
     openSignInModal() {
@@ -461,6 +544,9 @@ window.trgarsApp = function () {
         if (pub.batches && pub.batches.length > 0) {
           this.publicBatches = pub.batches;
           this.selectedPublicBatchId = pub.batches[0].batchId;
+        }
+        if (Array.isArray(pub.featuredPublications)) {
+          this.featuredPublications = pub.featuredPublications;
         }
       } catch (err) {
         this.notify('Could not load portal configuration: ' + err.message, 'error');
@@ -549,7 +635,13 @@ window.trgarsApp = function () {
 
         await this.loadWorkspace();
 
-        if (!this.user.profileComplete) {
+        var targetAfterLogin = this.postLoginTab;
+        this.postLoginTab = '';
+
+        if (targetAfterLogin === 'MY_PUBLICATIONS') {
+          this.switchTab('MY_PUBLICATIONS');
+          this.startNewPubReport(null);
+        } else if (!this.user.profileComplete) {
           this.openProfileModal();
           this.notify('Welcome! Please confirm your official TERECONET credentials and Affiliate status.', 'info');
         } else if (auth.boundReviewId || this.activeReviewToken) {
@@ -574,9 +666,13 @@ window.trgarsApp = function () {
       this.user = null;
       this.myApplications = [];
       this.myReviews = [];
+      this.myPublicationReports = [];
       this.managedApplications = [];
+      this.managedPublicationReports = [];
+      this.selectedManagedPub = null;
       this.adminConsole = null;
       this.editingApp = null;
+      this.editingPubReport = false;
       this.switchTab('PUBLIC_CALL');
     },
 
@@ -588,8 +684,10 @@ window.trgarsApp = function () {
       }
       this.myApplications = ws.myApplications || [];
       this.myReviews = ws.myReviews || [];
+      this.myPublicationReports = ws.myPublicationReports || [];
       this.managedBatches = ws.managedBatches || [];
       this.managedApplications = ws.managedApplications || [];
+      this.managedPublicationReports = ws.managedPublicationReports || [];
       this.adminConsole = ws.adminConsole || null;
 
       if (this.adminConsole) {
@@ -614,6 +712,10 @@ window.trgarsApp = function () {
       if (this.selectedManagedApp) {
         var updated = this.managedApplications.find(a => a.appId === this.selectedManagedApp.appId);
         if (updated) this.openManagedAppDetail(updated);
+      }
+      if (this.selectedManagedPub) {
+        var updatedPub = this.managedPublicationReports.find(p => p.pubId === this.selectedManagedPub.pubId);
+        if (updatedPub) this.openManagedPubDetail(updatedPub);
       }
     },
 
@@ -917,6 +1019,233 @@ window.trgarsApp = function () {
         this.notify(err.message, 'error');
       } finally {
         this.busy = false;
+      }
+    },
+
+    // ========================================================================
+    // PUBLICATION & EDUCATIONAL IMPACT REPORTING (PORTAL + PRE-PORTAL GRANTS)
+    // ========================================================================
+
+    openReportPublicationFromGrant(appObj) {
+      if (!this.user) {
+        this.promptSignInForPublications();
+        return;
+      }
+      this.switchTab('MY_PUBLICATIONS');
+      this.startNewPubReport(appObj || null);
+    },
+
+    startNewPubReport(preselectedApp) {
+      if (!this.user) {
+        this.promptSignInForPublications();
+        return;
+      }
+      var defaultApp = preselectedApp || (this.approvedMyGrants.length > 0 ? this.approvedMyGrants[0] : null);
+      this.pubForm = emptyPubReportForm(this.user, defaultApp);
+      this.pendingPubPdfObj = null;
+      this.pendingPortraitFileObj = null;
+      this.editingPubReport = true;
+    },
+
+    openPubReportEditor(rep) {
+      var base = emptyPubReportForm(this.user, null);
+      var cloned = JSON.parse(JSON.stringify(rep));
+      this.pubForm = Object.assign(base, cloned);
+      this.pubForm.submitterName = (rep.submitterSnapshot && rep.submitterSnapshot.fullName) || (this.user && this.user.fullName) || '';
+      this.pubForm.submitterAffiliation = (rep.submitterSnapshot && rep.submitterSnapshot.affiliation) || (this.user && this.user.affiliation) || '';
+      this.pubForm.legacyGrantInfo = Object.assign(base.legacyGrantInfo, cloned.legacyGrantInfo || {});
+      this.pubForm.educationalImpact = Object.assign(base.educationalImpact, cloned.educationalImpact || {});
+      this.pendingPubPdfObj = null;
+      this.pendingPortraitFileObj = null;
+      this.editingPubReport = true;
+    },
+
+    isPubReportEditable() {
+      if (!this.pubForm.pubId) return true;
+      if (this.user && this.user.isGlobalAdmin) return true;
+      return ['SUBMITTED', 'NEEDS_UPDATE'].indexOf(this.pubForm.status) !== -1;
+    },
+
+    async handlePubPdfSelect(event) {
+      var file = event.target.files && event.target.files[0];
+      if (!file) return;
+      try {
+        this.pendingPubPdfObj = await API.encodePublicationPdf(file);
+      } catch (err) {
+        event.target.value = '';
+        this.pendingPubPdfObj = null;
+        this.notify(err.message, 'error');
+      }
+    },
+
+    async handlePortraitFileSelect(event) {
+      var file = event.target.files && event.target.files[0];
+      if (!file) return;
+      try {
+        this.pendingPortraitFileObj = await API.encodePortraitImage(file);
+      } catch (err) {
+        event.target.value = '';
+        this.pendingPortraitFileObj = null;
+        this.notify(err.message, 'error');
+      }
+    },
+
+    async submitPubReport() {
+      if (!this.user) {
+        this.promptSignInForPublications();
+        return;
+      }
+      if (!confirm('Submit this Publication & Educational Impact Report to TERECONET?')) {
+        return;
+      }
+      this.busy = true;
+      try {
+        var payload = JSON.parse(JSON.stringify(this.pubForm));
+        if (payload.publicationDate) {
+          payload.publicationDate = formatDDMMYYYY(payload.publicationDate) || payload.publicationDate;
+        }
+        if (this.pendingPubPdfObj) {
+          payload.pdfProofFile = this.pendingPubPdfObj;
+        }
+        if (this.pendingPortraitFileObj) {
+          payload.portraitFile = this.pendingPortraitFileObj;
+        }
+        var res = await API.call('submitPublicationReport', payload);
+        this.pendingPubPdfObj = null;
+        this.pendingPortraitFileObj = null;
+        await this.loadWorkspace();
+        this.editingPubReport = false;
+        this.notify('Publication Report ' + res.report.pubId + ' recorded! Thank you for sharing your educational impact with TERECONET.', 'info');
+      } catch (err) {
+        this.notify(err.message, 'error');
+      } finally {
+        this.busy = false;
+      }
+    },
+
+    async downloadPubFile(pubObj, fileKind) {
+      if (!pubObj || !pubObj.pubId) return;
+      this.busy = true;
+      try {
+        var fileData = await API.call('downloadPublicationFile', {
+          pubId: pubObj.pubId,
+          fileKind: fileKind || 'PDF_PROOF'
+        });
+        API.triggerBase64Download(fileData.base64, fileData.mimeType, fileData.filename);
+      } catch (err) {
+        this.notify(err.message, 'error');
+      } finally {
+        this.busy = false;
+      }
+    },
+
+    async deleteMyPubReport(pubId) {
+      if (!confirm('Delete publication report ' + pubId + '? This cannot be undone.')) return;
+      this.busy = true;
+      try {
+        await API.call('deletePublicationReport', { pubId: pubId });
+        await this.loadWorkspace();
+        if (this.selectedManagedPub && this.selectedManagedPub.pubId === pubId) {
+          this.selectedManagedPub = null;
+        }
+        this.editingPubReport = false;
+        this.notify('Publication report ' + pubId + ' deleted.', 'info');
+      } catch (err) {
+        this.notify(err.message, 'error');
+      } finally {
+        this.busy = false;
+      }
+    },
+
+    openManagedPubDetail(mp) {
+      this.selectedManagedPub = mp;
+      this.pubReviewForm = {
+        status: mp.status || 'VERIFIED',
+        adminNote: mp.adminNote || '',
+        fanpagePostUrl: mp.fanpagePostUrl || '',
+        sendEmail: false
+      };
+    },
+
+    async submitPubReviewDecision() {
+      if (!this.selectedManagedPub) return;
+      this.busy = true;
+      try {
+        var payload = {
+          pubId: this.selectedManagedPub.pubId,
+          status: this.pubReviewForm.status,
+          adminNote: this.pubReviewForm.adminNote,
+          fanpagePostUrl: this.pubReviewForm.fanpagePostUrl,
+          sendEmail: Boolean(this.pubReviewForm.sendEmail)
+        };
+        await API.call('reviewPublicationReport', payload);
+        await this.loadWorkspace();
+        var pub = await API.call('getPublicPortal', {}, '');
+        if (pub && Array.isArray(pub.featuredPublications)) {
+          this.featuredPublications = pub.featuredPublications;
+        }
+        this.notify('Publication report ' + payload.pubId + ' updated to ' + payload.status + '.', 'info');
+      } catch (err) {
+        this.notify(err.message, 'error');
+      } finally {
+        this.busy = false;
+      }
+    },
+
+    buildFanpagePostDraft(mp) {
+      if (!mp) return '';
+      var imp = mp.educationalImpact || {};
+      var grantLine = mp.grantOrigin === 'PORTAL_GRANT'
+        ? ('Supported by TESS Research Grant (' + mp.appId + (mp.linkedBatchTitle ? ' — ' + mp.linkedBatchTitle : '') + ')')
+        : ('Supported by ' + ((mp.legacyGrantInfo && mp.legacyGrantInfo.grantProgram) || 'TESS Research Grant') +
+           (mp.legacyGrantInfo && mp.legacyGrantInfo.awardPeriod ? ' (' + mp.legacyGrantInfo.awardPeriod + ')' : ''));
+
+      var lines = [
+        '[TERECONET RESEARCH SPOTLIGHT | EDUCATIONAL IMPACT]',
+        '',
+        'Congratulations to ' + mp.authorsText + ' on their new ' + (mp.outputType || 'publication').toLowerCase() + '!',
+        '',
+        'Title: "' + mp.publicationTitle + '"',
+        'Published in: ' + mp.venuePublisher + (mp.publicationDate ? ' (' + formatDDMMYYYY(mp.publicationDate) + ')' : ''),
+        grantLine
+      ];
+      if (mp.fullCitation) {
+        lines.push('Citation: ' + mp.fullCitation);
+      }
+      if (mp.doiOrUrl) {
+        lines.push('Read / DOI: ' + mp.doiOrUrl);
+      }
+      lines.push('');
+      lines.push('--- KEY IMPACTS FOR EDUCATION ---');
+      if (imp.classroomLearnerImpact) {
+        lines.push('• Impact on Learners & Classroom Learning: ' + imp.classroomLearnerImpact);
+      }
+      if (imp.teacherPracticeImpact) {
+        lines.push('• Takeaways for Teachers & Pedagogy: ' + imp.teacherPracticeImpact);
+      }
+      if (imp.broaderEducationalTakeaway) {
+        lines.push('• Broader Educational Implications: ' + imp.broaderEducationalTakeaway);
+      }
+      if (imp.fanpageQuote) {
+        lines.push('');
+        lines.push('Author Reflection: "' + imp.fanpageQuote + '"');
+      }
+      if (mp.authorBio) {
+        lines.push('');
+        lines.push('About the Author(s): ' + mp.authorBio);
+      }
+      lines.push('');
+      lines.push('#TERECONET #TESSResearchGrant #EducationalResearch #TESOLVietnam #ResearchToPractice');
+      return lines.join('\n');
+    },
+
+    async copyFanpagePostDraft(mp) {
+      var text = this.buildFanpagePostDraft(mp);
+      try {
+        await navigator.clipboard.writeText(text);
+        this.notify('TERECONET Fanpage post draft copied to clipboard!', 'info');
+      } catch (e) {
+        this.notify('Could not auto-copy—select and copy the draft from the preview box below.', 'error');
       }
     },
 

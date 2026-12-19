@@ -1,5 +1,5 @@
 /**
- * TRGARS v3.0 — Evergreen Multi-Year Configuration
+ * TRGARS v3.1 — Evergreen Multi-Year Configuration + Publication & Educational Impact Reporting
  * NOTE: Keep your deployed GAS_WEB_APP_URL pasted on line 8 below!
  */
 window.TRGARS_CONFIG = {
@@ -45,6 +45,15 @@ window.TRGARS_CONFIG = {
     'Open-Access Teaching Materials / Policy Brief'
   ],
 
+  PUBLICATION_OUTPUT_TYPES: [
+    'Peer-Reviewed Journal Article',
+    'Book Chapter in Edited Academic Volume',
+    'Edited Academic Volume / Monograph',
+    'Conference Proceedings Paper',
+    'Open-Access Teaching Materials / Policy Brief',
+    'TERECONET Webinar / Seminar Output & Slide Pack'
+  ],
+
   COMMON_VN_BANKS: [
     'Vietcombank (VCB)', 'Techcombank (TCB)', 'BIDV', 'VietinBank', 'Agribank',
     'MB Bank (MBB)', 'ACB', 'VPBank', 'TPBank', 'Sacombank', 'VIB', 'HDBank', 'SHB', 'HSBC Vietnam', 'Other Bank'
@@ -55,7 +64,9 @@ window.TRGARS_CONFIG = {
     '{{BatchTitle}}', '{{ProjectTitle}}', '{{FocusArea}}', '{{RequestedVND}}',
     '{{ApprovedVND}}', '{{ClaimedVND}}', '{{ReimbursedVND}}', '{{TransferRef}}',
     '{{AdminClaimNote}}', '{{FundingNote}}', '{{AcceptDeadline}}', '{{ReviewDeadline}}',
-    '{{ReviewerFeedbackBlock}}', '{{ActionLink}}', '{{SenderName}}'
+    '{{ReviewerFeedbackBlock}}', '{{PubID}}', '{{GrantReference}}', '{{OutputType}}',
+    '{{PublicationTitle}}', '{{VenuePublisher}}', '{{PubStatus}}', '{{AdminPubNote}}',
+    '{{FanpagePostURL}}', '{{ActionLink}}', '{{SenderName}}'
   ],
 
   // Evergreen Multi-Year Default Call Template (Zero fixed-year hardcoding)
