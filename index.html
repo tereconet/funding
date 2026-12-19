@@ -8,11 +8,11 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Plus+Jakarta+Sans:wght@600;700&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="./css/bluescale.css" />
+  <link rel="stylesheet" href="./css/bluescale.css?v=3.1" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
-  <script src="./js/config.js"></script>
-  <script src="./js/api.js"></script>
-  <script src="./js/app.js"></script>
+  <script src="./js/config.js?v=3.1"></script>
+  <script src="./js/api.js?v=3.1"></script>
+  <script src="./js/app.js?v=3.1"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.3/dist/cdn.min.js"></script>
 </head>
 <body x-data="trgarsApp()" x-init="init()" class="min-h-screen flex flex-col">
@@ -45,6 +45,11 @@
               My Applications (<span x-text="myApplications.length"></span>)
             </button>
 
+            <button @click="switchTab('MY_PUBLICATIONS')"
+                    :class="activeTab === 'MY_PUBLICATIONS' ? 'btn-navy py-1.5 px-3.5 text-xs' : 'btn-secondary py-1.5 px-3.5 text-xs'">
+              Publications (<span x-text="myPublicationReports.length"></span>)
+            </button>
+
             <button x-show="myReviews.length > 0 || activeReviewToken"
                     @click="switchTab('MY_REVIEWS')"
                     :class="activeTab === 'MY_REVIEWS' ? 'btn-navy py-1.5 px-3.5 text-xs' : 'btn-secondary py-1.5 px-3.5 text-xs'">
@@ -75,6 +80,10 @@
                     @click="switchTab('MY_REVIEWS')"
                     class="btn-ice text-xs">
               Invited Review Workspace
+            </button>
+            <button @click="promptSignInForPublications()" class="btn-secondary py-1.5 px-3.5 text-xs"
+                    title="Sign in with Google to report a publication from a portal or pre-portal TERECONET grant">
+              Report Publication
             </button>
             <button @click="openSignInModal()" class="btn-signin-navy">
               Sign in
@@ -206,6 +215,40 @@
               </template>
             </div>
           </div>
+
+          <!-- Featured Publications & Educational Impact Showcase (Shown when Admin marks FEATURED_ON_FANPAGE) -->
+          <div x-show="featuredPublications.length > 0" x-cloak class="space-y-4">
+            <div class="flex items-center justify-between tereconet-section-title">
+              <h2 class="text-lg">Published Research &amp; Educational Impact</h2>
+              <span class="text-xs font-normal text-slate-500" x-text="featuredPublications.length + ' featured'"></span>
+            </div>
+            <div class="space-y-3.5">
+              <template x-for="fp in featuredPublications" :key="fp.pubId">
+                <div class="acad-card p-5 space-y-2.5">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <span class="status-badge badge-royal" x-text="fp.outputType"></span>
+                      <span class="status-badge badge-ice font-mono-code" x-text="fp.awardLabel"></span>
+                    </div>
+                    <span x-show="fp.publicationDate" class="text-xs font-mono-code text-slate-500" x-text="formatDisplayDate(fp.publicationDate)"></span>
+                  </div>
+                  <h3 class="text-base font-bold text-[#00205B]" x-text="fp.publicationTitle"></h3>
+                  <div class="text-xs text-slate-600">
+                    <strong class="text-slate-800" x-text="fp.authorsText"></strong> &bull;
+                    <span x-text="fp.venuePublisher"></span>
+                  </div>
+                  <div class="acad-card-subtle p-3.5 text-xs text-slate-700 space-y-1.5 leading-relaxed">
+                    <div x-show="fp.classroomLearnerImpact"><strong class="text-[#00205B]">Impact on Learners &amp; Classrooms:</strong> <span x-text="fp.classroomLearnerImpact"></span></div>
+                    <div x-show="fp.teacherPracticeImpact"><strong class="text-[#00205B]">Takeaways for Educators:</strong> <span x-text="fp.teacherPracticeImpact"></span></div>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-3 pt-1 text-xs">
+                    <a x-show="fp.doiOrUrl" :href="fp.doiOrUrl" target="_blank" rel="noopener" class="text-blue-700 font-semibold underline">Read Publication / DOI &nearr;</a>
+                    <a x-show="fp.fanpagePostUrl" :href="fp.fanpagePostUrl" target="_blank" rel="noopener" class="text-[#00205B] font-semibold underline">TERECONET Fanpage Spotlight &nearr;</a>
+                  </div>
+                </div>
+              </template>
+            </div>
+          </div>
         </div>
 
         <!-- RIGHT SIDEBAR COLUMN (4 cols — Matching Calendar / Past Events Sidebar) -->
@@ -275,6 +318,18 @@
             </div>
           </div>
 
+          <!-- Publication & Educational Impact Reporting Callout (For Current + Pre-Portal Awardees) -->
+          <div class="acad-panel-ice p-5 space-y-3">
+            <h3 class="text-sm font-bold text-[#00205B]">Published With TERECONET Support?</h3>
+            <p class="text-xs text-slate-700 leading-relaxed">
+              Current grantees and scholars funded prior to this portal's launch can sign in to submit publication details, PDF proofs, educational impact highlights, and author portraits for verification and TERECONET fanpage spotlighting.
+            </p>
+            <button @click="user ? (switchTab('MY_PUBLICATIONS'), startNewPubReport(null)) : promptSignInForPublications()"
+                    class="btn-navy text-xs w-full">
+              <span x-text="user ? 'Report a Publication &rarr;' : 'Sign in to Report a Publication &rarr;'"></span>
+            </button>
+          </div>
+
         </div>
       </div>
     </section>
@@ -326,6 +381,10 @@
                 <div class="flex flex-wrap items-center gap-2">
                   <button @click="openApplicationEditor(app)" class="btn-primary text-xs"
                           x-text="app.appStatus === 'REVISION_REQUESTED' ? ('Revise & Resubmit (v' + (app.currentVersion + 1) + ')') : (app.appStatus === 'DRAFT' ? 'Edit / Submit Proposal' : (app.appStatus === 'APPROVED' ? 'Reimbursement & Final Report' : 'View Details & Feedback'))"></button>
+                  <button x-show="app.appStatus === 'APPROVED'"
+                          @click="openReportPublicationFromGrant(app)" class="btn-ice text-xs">
+                    + Report Publication
+                  </button>
                   <button x-show="['DRAFT','SUBMITTED','REVISION_REQUESTED'].includes(app.appStatus)"
                           @click="withdrawMyApp(app.appId)" class="btn-secondary text-xs">Withdraw</button>
                 </div>
@@ -558,7 +617,12 @@
             <label class="block text-xs font-semibold text-slate-700 mb-1">Outputs &amp; TERECONET Funding Acknowledgement Citation</label>
             <input type="text" x-model="reportForm.outputsCitation" class="acad-input" placeholder="List articles, presentations, or materials acknowledging TERECONET support..." />
           </div>
-          <button @click="submitFinalReport()" :disabled="busy" class="btn-navy text-xs">Submit Final Grant Report &amp; Webinar Details</button>
+          <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <button @click="submitFinalReport()" :disabled="busy" class="btn-navy text-xs">Submit Final Grant Report &amp; Webinar Details</button>
+            <button type="button" @click="openReportPublicationFromGrant(appForm)" class="btn-ice text-xs">
+              + Submit Publication Proof, Educational Impact &amp; Fanpage Kit &rarr;
+            </button>
+          </div>
         </div>
 
         <div class="acad-panel-ice p-4 text-xs text-slate-800">
@@ -850,6 +914,343 @@
       </div>
     </section>
 
+
+    <!-- ================================================================== -->
+    <!-- VIEW 2B: PUBLICATION & EDUCATIONAL IMPACT REPORTING WORKSPACE      -->
+    <!-- ================================================================== -->
+    <section x-show="activeTab === 'MY_PUBLICATIONS'" x-cloak class="space-y-6">
+
+      <!-- Guard if signed out -->
+      <div x-show="!user" class="acad-card p-10 text-center space-y-3">
+        <h2 class="text-lg font-bold text-[#00205B]">Sign In Required to Report Publications</h2>
+        <p class="text-xs sm:text-sm text-slate-600 max-w-lg mx-auto">
+          Please sign in with your Google Account first to submit publication proofs, educational impact highlights, and author portraits for current portal grants or pre-portal TERECONET awards.
+        </p>
+        <button @click="promptSignInForPublications()" class="btn-primary text-xs">Sign in with Google</button>
+      </div>
+
+      <!-- LIST VIEW: MY SUBMITTED PUBLICATION REPORTS -->
+      <div x-show="user && !editingPubReport" class="space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3 tereconet-section-title">
+          <div>
+            <h2 class="text-xl">My Reported Publications &amp; Educational Impact</h2>
+            <p class="text-xs font-normal text-slate-500 mt-0.5">Report articles, book chapters, proceedings, or open-access educational resources supported by a current portal grant or a pre-portal TERECONET grant.</p>
+          </div>
+          <button @click="startNewPubReport(null)" class="btn-primary text-xs">+ Report a Publication</button>
+        </div>
+
+        <div x-show="myPublicationReports.length === 0" class="acad-card p-10 text-center text-sm text-slate-500 space-y-3">
+          <div>You have not submitted any publication reports yet.</div>
+          <div class="text-xs text-slate-400">Both portal-funded grantees and scholars funded prior to this portal's launch can submit multiple publication reports here.</div>
+          <div>
+            <button @click="startNewPubReport(null)" class="btn-primary text-xs">+ Report Your First Publication</button>
+          </div>
+        </div>
+
+        <div x-show="myPublicationReports.length > 0" class="space-y-3.5">
+          <template x-for="rep in myPublicationReports" :key="rep.pubId">
+            <div class="acad-card p-5 space-y-3">
+              <div class="flex flex-wrap items-start justify-between gap-3">
+                <div class="space-y-1">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="font-mono-code font-bold text-sm text-[#00205B]" x-text="rep.pubId"></span>
+                    <span class="status-badge"
+                          :class="rep.status === 'FEATURED_ON_FANPAGE' ? 'badge-open' : (rep.status === 'NEEDS_UPDATE' ? 'badge-slate-dark' : 'badge-royal')"
+                          x-text="rep.status"></span>
+                    <span class="status-badge badge-ice" x-text="rep.outputType"></span>
+                    <span class="font-mono-code text-xs text-slate-500"
+                          x-text="rep.grantOrigin === 'PORTAL_GRANT' ? ('Grant: ' + rep.appId) : ('Pre-Portal: ' + (rep.legacyGrantInfo?.awardPeriod || 'TESS'))"></span>
+                  </div>
+                  <h3 class="text-base font-bold text-slate-900" x-text="rep.publicationTitle"></h3>
+                  <div class="text-xs text-slate-600">
+                    <strong x-text="rep.authorsText"></strong> &bull;
+                    <span x-text="rep.venuePublisher"></span>
+                    <span x-show="rep.publicationDate" class="font-mono-code text-slate-500" x-text="' (' + formatDisplayDate(rep.publicationDate) + ')'"></span>
+                  </div>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2">
+                  <button x-show="rep.hasPdfProof" @click="downloadPubFile(rep, 'PDF_PROOF')" class="btn-ice text-xs">
+                    PDF Proof
+                  </button>
+                  <button @click="openPubReportEditor(rep)" class="btn-primary text-xs"
+                          x-text="['SUBMITTED', 'NEEDS_UPDATE'].includes(rep.status) || user?.isGlobalAdmin ? 'View / Edit Report' : 'View Report'"></button>
+                  <button x-show="['SUBMITTED', 'NEEDS_UPDATE'].includes(rep.status)"
+                          @click="deleteMyPubReport(rep.pubId)" class="btn-secondary text-xs">Delete</button>
+                </div>
+              </div>
+
+              <div x-show="rep.status === 'NEEDS_UPDATE' && rep.adminNote" class="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-950">
+                <strong>Update Requested by Grant Secretariat:</strong> <span x-text="rep.adminNote"></span>
+              </div>
+
+              <div x-show="rep.fanpagePostUrl" class="p-3 bg-green-50 border border-green-200 rounded-lg text-xs text-green-950 flex flex-wrap items-center justify-between gap-2">
+                <span><strong>Featured on TERECONET Fanpage!</strong> Thank you for advancing educational practice in Vietnam.</span>
+                <a :href="rep.fanpagePostUrl" target="_blank" rel="noopener" class="text-green-900 font-bold underline">View Fanpage Post &nearr;</a>
+              </div>
+            </div>
+          </template>
+        </div>
+      </div>
+
+      <!-- EDITOR VIEW: SUBMIT / UPDATE PUBLICATION & EDUCATIONAL IMPACT REPORT -->
+      <div x-show="user && editingPubReport" class="space-y-5">
+        <div class="acad-card p-4 bg-white flex flex-wrap items-center justify-between gap-3 sticky top-16 z-20">
+          <div>
+            <div class="flex items-center gap-2">
+              <button @click="editingPubReport = false" class="text-xs text-blue-700 font-semibold underline">&larr; Back to My Publications</button>
+              <span class="font-mono-code text-xs font-bold text-slate-700" x-text="pubForm.pubId || 'NEW PUBLICATION REPORT'"></span>
+              <span x-show="pubForm.pubId" class="status-badge badge-royal" x-text="pubForm.status"></span>
+            </div>
+            <div class="text-sm font-bold text-[#00205B] mt-0.5">Publication Proof, Educational Impact &amp; TERECONET Fanpage Kit</div>
+          </div>
+
+          <div class="flex items-center gap-2" x-show="isPubReportEditable()">
+            <button @click="editingPubReport = false" type="button" class="btn-secondary text-xs">Cancel</button>
+            <button @click="submitPubReport()" :disabled="busy" type="button" class="btn-primary text-xs">
+              <span x-text="pubForm.pubId ? 'Save Updated Publication Report' : 'Submit Publication Report'"></span>
+            </button>
+          </div>
+        </div>
+
+        <div x-show="pubForm.adminNote" class="acad-panel-ice p-4 text-xs text-slate-800">
+          <strong class="text-[#00205B]">Grant Secretariat Note:</strong> <span x-text="pubForm.adminNote"></span>
+        </div>
+
+        <!-- SECTION 1: GRANT ORIGIN & AUTHOR IDENTIFICATION -->
+        <div class="acad-card p-6 space-y-4">
+          <h3 class="text-base tereconet-section-title">1. Funded Grant Linkage &amp; Reporting Author</h3>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label class="p-3.5 rounded-xl border cursor-pointer flex items-start gap-2.5 text-xs"
+                   :class="pubForm.grantOrigin === 'PORTAL_GRANT' ? 'acad-panel-ice border-blue-400' : 'acad-card-subtle'">
+              <input type="radio" value="PORTAL_GRANT" x-model="pubForm.grantOrigin" :disabled="!isPubReportEditable()" class="mt-0.5" />
+              <div>
+                <strong class="block text-[#00205B] text-sm">Portal-Funded Grant (Has App ID)</strong>
+                <span class="text-slate-600">Select an approved grant application submitted through this online portal.</span>
+              </div>
+            </label>
+
+            <label class="p-3.5 rounded-xl border cursor-pointer flex items-start gap-2.5 text-xs"
+                   :class="pubForm.grantOrigin === 'PRE_PORTAL_GRANT' ? 'acad-panel-ice border-blue-400' : 'acad-card-subtle'">
+              <input type="radio" value="PRE_PORTAL_GRANT" x-model="pubForm.grantOrigin" :disabled="!isPubReportEditable()" class="mt-0.5" />
+              <div>
+                <strong class="block text-[#00205B] text-sm">Pre-Portal TERECONET / TESS Grant</strong>
+                <span class="text-slate-600">For scholars who received funding or grant support before this online portal launched.</span>
+              </div>
+            </label>
+          </div>
+
+          <!-- Portal Grant Dropdown -->
+          <div x-show="pubForm.grantOrigin === 'PORTAL_GRANT'" class="space-y-2">
+            <label class="block text-xs font-semibold text-slate-700">Select Your Approved Portal Grant *</label>
+            <select x-model="pubForm.appId" :disabled="!isPubReportEditable()" class="acad-input">
+              <option value="">-- Choose Approved Grant Application --</option>
+              <template x-for="ag in approvedMyGrants" :key="ag.appId">
+                <option :value="ag.appId" x-text="ag.appId + ' — ' + ag.projectTitle + ' (' + ag.batchTitle + ')'"></option>
+              </template>
+            </select>
+            <p x-show="approvedMyGrants.length === 0" class="text-xs text-amber-800">
+              No approved portal applications were found under your email. If your grant was awarded before this portal launched, select <strong>Pre-Portal TERECONET / TESS Grant</strong> above.
+            </p>
+          </div>
+
+          <!-- Pre-Portal Legacy Grant Inputs -->
+          <div x-show="pubForm.grantOrigin === 'PRE_PORTAL_GRANT'" class="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 acad-card-subtle">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Grant Programme Name *</label>
+              <input type="text" x-model="pubForm.legacyGrantInfo.grantProgram" :disabled="!isPubReportEditable()" class="acad-input"
+                     placeholder="e.g., TESS Research Grant (Pre-Portal)" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Award Year / Cohort *</label>
+              <input type="text" x-model="pubForm.legacyGrantInfo.awardPeriod" :disabled="!isPubReportEditable()" class="acad-input"
+                     placeholder="e.g., 2024–2025 Cohort" />
+            </div>
+            <div class="sm:col-span-2">
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Original Funded Research Project Title *</label>
+              <input type="text" x-model="pubForm.legacyGrantInfo.projectTitle" :disabled="!isPubReportEditable()" class="acad-input"
+                     placeholder="Enter the title of the TERECONET-funded study..." />
+            </div>
+            <div class="sm:col-span-2">
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Optional Grant Reference / Research Group Note</label>
+              <input type="text" x-model="pubForm.legacyGrantInfo.grantCodeOrNote" :disabled="!isPubReportEditable()" class="acad-input"
+                     placeholder="Optional grant reference code, subgroup, or award note..." />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Reporting Author Full Name *</label>
+              <input type="text" x-model="pubForm.submitterName" :disabled="!isPubReportEditable()" class="acad-input" placeholder="Your official academic name" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Current School / University Affiliation *</label>
+              <input type="text" x-model="pubForm.submitterAffiliation" :disabled="!isPubReportEditable()" class="acad-input" placeholder="e.g., Industrial University of Ho Chi Minh City" />
+            </div>
+          </div>
+        </div>
+
+        <!-- SECTION 2: PUBLICATION DETAILS, FUNDING ACKNOWLEDGEMENT & PDF PROOF -->
+        <div class="acad-card p-6 space-y-4">
+          <h3 class="text-base tereconet-section-title">2. Publication Details &amp; PDF Proof</h3>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Output Category *</label>
+              <select x-model="pubForm.outputType" :disabled="!isPubReportEditable()" class="acad-input">
+                <template x-for="ot in config.PUBLICATION_OUTPUT_TYPES" :key="ot">
+                  <option :value="ot" x-text="ot"></option>
+                </template>
+              </select>
+            </div>
+            <div class="sm:col-span-2">
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Title of Published Work *</label>
+              <input type="text" x-model="pubForm.publicationTitle" :disabled="!isPubReportEditable()" class="acad-input"
+                     placeholder="Full title of the article, book chapter, or published output..." />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Author(s) (In Published Order) *</label>
+              <input type="text" x-model="pubForm.authorsText" :disabled="!isPubReportEditable()" class="acad-input"
+                     placeholder="e.g., Nguyen Minh Anh, Tran Van B" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Journal / Volume / Publisher *</label>
+              <input type="text" x-model="pubForm.venuePublisher" :disabled="!isPubReportEditable()" class="acad-input"
+                     placeholder="e.g., System / Routledge / Amsterdam University Press" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Publication Date (dd/mm/yyyy) *</label>
+              <input type="text" x-model="pubForm.publicationDate" :disabled="!isPubReportEditable()" class="acad-input font-mono-code"
+                     placeholder="dd/mm/yyyy (e.g., 15/12/2026)" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Official DOI or Publication URL</label>
+              <input type="url" x-model="pubForm.doiOrUrl" :disabled="!isPubReportEditable()" class="acad-input font-mono-code text-xs"
+                     placeholder="https://doi.org/10...." />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Full Bibliographic Citation (APA 7th Preferred)</label>
+              <input type="text" x-model="pubForm.fullCitation" :disabled="!isPubReportEditable()" class="acad-input text-xs"
+                     placeholder="Author, A. (Year). Title. Journal, Volume(Issue), pages. https://doi.org/..." />
+            </div>
+          </div>
+
+          <div class="p-4 acad-card-subtle space-y-2.5">
+            <label class="flex items-start gap-2.5 text-xs sm:text-sm text-slate-800 cursor-pointer font-medium">
+              <input type="checkbox" x-model="pubForm.hasAcknowledgement" :disabled="!isPubReportEditable()" class="mt-1" />
+              <span>This publication includes a formal funding acknowledgement of TERECONET / TESS Research Grant support.</span>
+            </label>
+            <div x-show="pubForm.hasAcknowledgement">
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Verbatim Acknowledgement Sentence Appearing in the Publication</label>
+              <input type="text" x-model="pubForm.acknowledgementText" :disabled="!isPubReportEditable()" class="acad-input text-xs"
+                     placeholder="This research was supported by the TESS Research Grant awarded by the TESOL Research Collaboration Network (TERECONET)." />
+            </div>
+          </div>
+
+          <div class="p-4 acad-panel-ice space-y-2">
+            <label class="block text-xs font-bold text-[#00205B]">Upload PDF Proof of Publication (PDF &le; 10 MB) *</label>
+            <p class="text-xs text-slate-600">
+              Upload the published PDF offprint, publisher page proofs, or official acceptance + manuscript proof showing the title, author names, and TERECONET funding acknowledgement. Stored privately for Grant Secretariat verification (never exposed publicly).
+            </p>
+            <div x-show="pubForm.hasPdfProof" class="text-xs font-mono-code text-blue-900 flex flex-wrap items-center gap-2">
+              <span>Current PDF on Record: <strong x-text="pubForm.pdfProofFilename"></strong></span>
+              <button x-show="pubForm.pubId" type="button" @click="downloadPubFile(pubForm, 'PDF_PROOF')" class="underline font-semibold">Download</button>
+            </div>
+            <input x-show="isPubReportEditable()" type="file" accept=".pdf,application/pdf" @change="handlePubPdfSelect($event)" class="text-xs" />
+          </div>
+        </div>
+
+        <!-- SECTION 3: EDUCATIONAL IMPACT HIGHLIGHTS (FOCUS ON IMPACTS FOR EDUCATION) -->
+        <div class="acad-card p-6 space-y-4">
+          <div class="tereconet-section-title">
+            <h3 class="text-base font-bold text-[#00205B]">3. Key Highlights: Impacts of Your Research for Education</h3>
+            <p class="text-xs font-normal text-slate-500 mt-0.5">
+              Write in clear, accessible prose suitable for teachers, school leaders, and fellow researchers. Focus specifically on the concrete impacts your study brings to learners, classroom practice, and education.
+            </p>
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">A. Impact on Learners &amp; Classroom Learning *</label>
+            <textarea x-model="pubForm.educationalImpact.classroomLearnerImpact" :disabled="!isPubReportEditable()" rows="3" class="acad-input"
+                      placeholder="How did/does this research improve student learning, engagement, assessment, or classroom experiences? What changed for learners?"></textarea>
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">B. Practical Takeaways for Teachers &amp; Pedagogical Practice *</label>
+            <textarea x-model="pubForm.educationalImpact.teacherPracticeImpact" :disabled="!isPubReportEditable()" rows="3" class="acad-input"
+                      placeholder="What actionable strategies, pedagogical insights, or professional development lessons can teachers apply in their own classrooms?"></textarea>
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">C. Broader Implications for Curriculum, Teacher Education, or Policy (Optional)</label>
+            <textarea x-model="pubForm.educationalImpact.broaderEducationalTakeaway" :disabled="!isPubReportEditable()" rows="2" class="acad-input"
+                      placeholder="How does this study inform school-level curriculum design, teacher education programmes, or local educational policy in Vietnam?"></textarea>
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">D. Brief Author Reflection / Quote for TERECONET Fanpage (Optional, 1–2 sentences)</label>
+            <textarea x-model="pubForm.educationalImpact.fanpageQuote" :disabled="!isPubReportEditable()" rows="2" class="acad-input"
+                      placeholder="A short personal reflection on why this educational question mattered to you or how TERECONET's grant/community supported your journey..."></textarea>
+          </div>
+        </div>
+
+        <!-- SECTION 4: AUTHOR PORTRAIT & TERECONET FANPAGE FEATURE KIT -->
+        <div class="acad-card p-6 space-y-4">
+          <div class="tereconet-section-title">
+            <h3 class="text-base font-bold text-[#00205B]">4. Author Portrait &amp; TERECONET Fanpage Feature Kit</h3>
+            <p class="text-xs font-normal text-slate-500 mt-0.5">
+              Provide a high-resolution author portrait link (and/or upload an image file directly) so our communications team can prepare a publication spotlight on the TERECONET fanpage.
+            </p>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="space-y-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Link to High-Resolution Author Portrait(s) (Google Drive / OneDrive / Web Link)</label>
+                <input type="url" x-model="pubForm.portraitUrl" :disabled="!isPubReportEditable()" class="acad-input text-xs"
+                       placeholder="https://drive.google.com/... (Ensure link sharing is set to 'Anyone with the link can view')" />
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Short Author Bio for Fanpage Post (1–3 sentences)</label>
+                <textarea x-model="pubForm.authorBio" :disabled="!isPubReportEditable()" rows="3" class="acad-input text-xs"
+                          placeholder="e.g., Nguyen Minh Anh is an EFL lecturer at [Institution] and a TERECONET Research Group member focusing on classroom-based formative assessment..."></textarea>
+              </div>
+            </div>
+
+            <div class="p-4 acad-card-subtle space-y-2">
+              <label class="block text-xs font-bold text-[#00205B]">Optional: Upload Portrait Image Directly (JPG, PNG, or WEBP &le; 5 MB)</label>
+              <p class="text-[11px] text-slate-600">Uploading a portrait copy directly ensures TERECONET retains access even if external Drive links expire.</p>
+              <div x-show="pubForm.hasPortraitFile" class="text-xs font-mono-code text-blue-900 flex flex-wrap items-center gap-2">
+                <span>Uploaded Portrait: <strong x-text="pubForm.portraitFilename"></strong></span>
+                <button x-show="pubForm.pubId" type="button" @click="downloadPubFile(pubForm, 'PORTRAIT')" class="underline font-semibold">Download</button>
+              </div>
+              <input x-show="isPubReportEditable()" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" @change="handlePortraitFileSelect($event)" class="text-xs" />
+            </div>
+          </div>
+
+          <label class="flex items-start gap-2.5 text-xs sm:text-sm text-slate-700 cursor-pointer pt-2 border-t border-slate-100">
+            <input type="checkbox" x-model="pubForm.fanpageConsent" :disabled="!isPubReportEditable()" class="mt-1" />
+            <span>I consent for TERECONET to feature this publication's bibliographic details, educational impact highlights, author bio, and provided author portrait on the TERECONET Facebook fanpage and portal showcase (the uploaded PDF proof remains strictly internal).</span>
+          </label>
+
+          <div x-show="isPubReportEditable()" class="pt-2 flex justify-end gap-2">
+            <button @click="editingPubReport = false" type="button" class="btn-secondary text-xs">Cancel</button>
+            <button @click="submitPubReport()" :disabled="busy" type="button" class="btn-primary text-xs">
+              <span x-text="pubForm.pubId ? 'Save Updated Publication Report' : 'Submit Publication Report'"></span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- ================================================================== -->
     <!-- VIEW 3: DOUBLE-BLIND REVIEWER 20-POINT SCORING WORKSPACE           -->
     <!-- ================================================================== -->
@@ -1116,6 +1517,9 @@
         <div class="flex flex-wrap gap-2">
           <button @click="managerSubTab = 'APPLICATIONS'" :class="managerSubTab === 'APPLICATIONS' ? 'btn-navy text-xs' : 'btn-secondary text-xs'">
             Applications &amp; Funding (<span x-text="managedApplications.length"></span>)
+          </button>
+          <button @click="managerSubTab = 'PUBLICATIONS'; selectedManagedPub = null" :class="managerSubTab === 'PUBLICATIONS' ? 'btn-navy text-xs' : 'btn-secondary text-xs'">
+            Publications &amp; Fanpage (<span x-text="managedPublicationReports.length"></span>)
           </button>
           <button x-show="user?.isGlobalAdmin" @click="managerSubTab = 'BATCHES'" :class="managerSubTab === 'BATCHES' ? 'btn-navy text-xs' : 'btn-secondary text-xs'">
             Funding Batches (<span x-text="managedBatches.length"></span>)
@@ -1580,6 +1984,219 @@
                       <div class="whitespace-pre-line" x-text="selectedManagedApp.postAward?.finalSummary"></div>
                     </div>
                   </div>
+                </div>
+              </div>
+            </div>
+          </template>
+        </div>
+      </div>
+
+      <!-- SUB-TAB 1B: PUBLICATION REPORTS & TERECONET FANPAGE KIT -->
+      <div x-show="managerSubTab === 'PUBLICATIONS'" class="space-y-4">
+        <div x-show="!selectedManagedPub" class="acad-card overflow-x-auto">
+          <table class="acad-table">
+            <thead>
+              <tr>
+                <th>Pub ID</th>
+                <th>Publication, Venue &amp; Author(s)</th>
+                <th>Grant Origin</th>
+                <th>Proof &amp; Portrait</th>
+                <th>Status</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr x-show="managedPublicationReports.length === 0">
+                <td colspan="6" class="text-center py-8 text-slate-500">No publication reports submitted yet.</td>
+              </tr>
+              <template x-for="mp in managedPublicationReports" :key="mp.pubId">
+                <tr>
+                  <td class="font-mono-code font-bold text-[#00205B] whitespace-nowrap" x-text="mp.pubId"></td>
+                  <td>
+                    <div class="font-semibold text-slate-900" x-text="mp.publicationTitle"></div>
+                    <div class="text-xs text-slate-600" x-text="mp.authorsText + ' • ' + mp.venuePublisher + (mp.publicationDate ? ' (' + formatDisplayDate(mp.publicationDate) + ')' : '')"></div>
+                    <div class="text-[11px] text-slate-400" x-text="'Reported by: ' + (mp.submitterSnapshot?.fullName || mp.submitterEmail)"></div>
+                  </td>
+                  <td class="text-xs whitespace-nowrap">
+                    <span class="status-badge badge-ice font-mono-code"
+                          x-text="mp.grantOrigin === 'PORTAL_GRANT' ? ('Portal: ' + mp.appId) : ('Pre-Portal: ' + (mp.legacyGrantInfo?.awardPeriod || 'TESS'))"></span>
+                    <div class="text-[11px] text-slate-500 mt-1" x-text="mp.outputType"></div>
+                  </td>
+                  <td class="text-xs space-y-1">
+                    <div>
+                      <span class="status-badge" :class="mp.hasAcknowledgement ? 'badge-open' : 'badge-slate-dark'"
+                            x-text="mp.hasAcknowledgement ? 'Ack: YES' : 'Ack: NO'"></span>
+                    </div>
+                    <div class="text-[11px] text-slate-500">
+                      <span x-text="mp.hasPdfProof ? 'PDF ✓' : 'No PDF'"></span> &bull;
+                      <span x-text="(mp.portraitUrl || mp.hasPortraitFile) ? 'Portrait ✓' : 'No Portrait'"></span> &bull;
+                      <span x-text="mp.fanpageConsent ? 'Fanpage OK' : 'No Consent'"></span>
+                    </div>
+                  </td>
+                  <td>
+                    <span class="status-badge"
+                          :class="mp.status === 'FEATURED_ON_FANPAGE' ? 'badge-open' : (mp.status === 'NEEDS_UPDATE' ? 'badge-slate-dark' : 'badge-royal')"
+                          x-text="mp.status"></span>
+                  </td>
+                  <td>
+                    <button @click="openManagedPubDetail(mp)" class="btn-primary text-xs py-1.5 px-3">Review &amp; Fanpage Kit</button>
+                  </td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Detailed Publication Verification & Fanpage Draft Panel -->
+        <div x-show="selectedManagedPub" class="space-y-5">
+          <button @click="selectedManagedPub = null" class="text-xs text-blue-700 font-semibold underline">&larr; Back to All Publication Reports</button>
+
+          <template x-if="selectedManagedPub">
+            <div class="space-y-5">
+              <div class="acad-card p-6 space-y-4">
+                <div class="flex flex-wrap items-start justify-between gap-3 tereconet-section-title">
+                  <div>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <span class="font-mono-code font-bold text-[#00205B]" x-text="selectedManagedPub.pubId"></span>
+                      <span class="status-badge badge-royal" x-text="selectedManagedPub.status"></span>
+                      <span class="status-badge badge-ice" x-text="selectedManagedPub.outputType"></span>
+                      <span class="status-badge" :class="selectedManagedPub.fanpageConsent ? 'badge-open' : 'badge-slate-dark'"
+                            x-text="selectedManagedPub.fanpageConsent ? 'Fanpage Consent: GRANTED' : 'Fanpage Consent: NOT GRANTED'"></span>
+                    </div>
+                    <h2 class="text-xl font-bold text-slate-900 mt-1.5" x-text="selectedManagedPub.publicationTitle"></h2>
+                    <div class="text-xs text-slate-600 mt-0.5">
+                      <strong x-text="selectedManagedPub.authorsText"></strong> &bull;
+                      <span x-text="selectedManagedPub.venuePublisher"></span> &bull;
+                      <span class="font-mono-code" x-text="formatDisplayDate(selectedManagedPub.publicationDate)"></span>
+                    </div>
+                  </div>
+
+                  <div class="flex flex-wrap items-center gap-2">
+                    <button x-show="selectedManagedPub.hasPdfProof"
+                            @click="downloadPubFile(selectedManagedPub, 'PDF_PROOF')" class="btn-primary text-xs">
+                      Download PDF Proof (<span x-text="selectedManagedPub.pdfProofFilename"></span>)
+                    </button>
+                    <button x-show="selectedManagedPub.hasPortraitFile"
+                            @click="downloadPubFile(selectedManagedPub, 'PORTRAIT')" class="btn-ice text-xs">
+                      Download Portrait (<span x-text="selectedManagedPub.portraitFilename"></span>)
+                    </button>
+                    <a x-show="selectedManagedPub.portraitUrl"
+                       :href="selectedManagedPub.portraitUrl" target="_blank" rel="noopener"
+                       class="btn-secondary text-xs">Open Portrait Link &nearr;</a>
+                    <button @click="openReminderModal(selectedManagedPub.submitterSnapshot?.contactEmail || selectedManagedPub.submitterEmail, '[TERECONET Publication] Regarding ' + selectedManagedPub.pubId, selectedManagedPub.pubId)"
+                            class="btn-secondary text-xs">Email Author</button>
+                  </div>
+                </div>
+
+                <!-- Metadata Summary Grid -->
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs acad-card-subtle p-3.5">
+                  <div>
+                    <span class="text-slate-500 block">Reporting Author</span>
+                    <strong x-text="selectedManagedPub.submitterSnapshot?.fullName || selectedManagedPub.submitterEmail"></strong>
+                    <div class="text-slate-500" x-text="selectedManagedPub.submitterSnapshot?.affiliation"></div>
+                  </div>
+                  <div>
+                    <span class="text-slate-500 block">Grant Linkage</span>
+                    <template x-if="selectedManagedPub.grantOrigin === 'PORTAL_GRANT'">
+                      <div>
+                        <strong class="font-mono-code text-[#00205B]" x-text="selectedManagedPub.appId"></strong>
+                        <div class="text-slate-600" x-text="selectedManagedPub.linkedProjectTitle"></div>
+                      </div>
+                    </template>
+                    <template x-if="selectedManagedPub.grantOrigin === 'PRE_PORTAL_GRANT'">
+                      <div>
+                        <strong x-text="(selectedManagedPub.legacyGrantInfo?.grantProgram || 'Pre-Portal Grant') + ' (' + (selectedManagedPub.legacyGrantInfo?.awardPeriod || '') + ')'"></strong>
+                        <div class="text-slate-600" x-text="selectedManagedPub.legacyGrantInfo?.projectTitle"></div>
+                      </div>
+                    </template>
+                  </div>
+                  <div>
+                    <span class="text-slate-500 block">DOI / Official Link &amp; Acknowledgement</span>
+                    <a x-show="selectedManagedPub.doiOrUrl" :href="selectedManagedPub.doiOrUrl" target="_blank" rel="noopener"
+                       class="text-blue-700 underline font-mono-code break-all" x-text="selectedManagedPub.doiOrUrl"></a>
+                    <div class="mt-1" :class="selectedManagedPub.hasAcknowledgement ? 'text-green-800 font-semibold' : 'text-red-700 font-semibold'"
+                         x-text="selectedManagedPub.hasAcknowledgement ? '✓ TERECONET Acknowledged' : '✗ Acknowledgement Not Confirmed'"></div>
+                  </div>
+                </div>
+
+                <div x-show="selectedManagedPub.fullCitation" class="p-3 acad-card-subtle text-xs">
+                  <strong class="text-[#00205B]">Full Citation:</strong> <span x-text="selectedManagedPub.fullCitation"></span>
+                </div>
+
+                <div x-show="selectedManagedPub.acknowledgementText" class="p-3 acad-card-subtle text-xs">
+                  <strong class="text-[#00205B]">Funding Acknowledgement Text:</strong> <span class="italic" x-text="selectedManagedPub.acknowledgementText"></span>
+                </div>
+
+                <!-- Educational Impact Highlights -->
+                <div class="space-y-2.5 text-sm">
+                  <div class="text-xs font-bold uppercase tracking-wider text-[#00205B]">Key Highlights: Impacts for Education</div>
+                  <div class="p-3.5 acad-panel-ice space-y-2 text-xs leading-relaxed">
+                    <div>
+                      <strong class="text-[#00205B] block">1. Impact on Learners &amp; Classroom Learning:</strong>
+                      <div class="whitespace-pre-line text-slate-800 mt-0.5" x-text="selectedManagedPub.educationalImpact?.classroomLearnerImpact"></div>
+                    </div>
+                    <div class="pt-2 border-t border-blue-200">
+                      <strong class="text-[#00205B] block">2. Practical Takeaways for Teachers &amp; Pedagogical Practice:</strong>
+                      <div class="whitespace-pre-line text-slate-800 mt-0.5" x-text="selectedManagedPub.educationalImpact?.teacherPracticeImpact"></div>
+                    </div>
+                    <div x-show="selectedManagedPub.educationalImpact?.broaderEducationalTakeaway" class="pt-2 border-t border-blue-200">
+                      <strong class="text-[#00205B] block">3. Broader Curriculum / Teacher Education / Policy Implications:</strong>
+                      <div class="whitespace-pre-line text-slate-800 mt-0.5" x-text="selectedManagedPub.educationalImpact?.broaderEducationalTakeaway"></div>
+                    </div>
+                    <div x-show="selectedManagedPub.educationalImpact?.fanpageQuote" class="pt-2 border-t border-blue-200">
+                      <strong class="text-[#00205B] block">4. Author Reflection / Fanpage Quote:</strong>
+                      <div class="italic text-slate-800 mt-0.5" x-text="'“' + selectedManagedPub.educationalImpact?.fanpageQuote + '”'"></div>
+                    </div>
+                  </div>
+                </div>
+
+                <div x-show="selectedManagedPub.authorBio" class="p-3.5 acad-card-subtle text-xs">
+                  <strong class="text-[#00205B] block mb-0.5">Author Bio for Fanpage:</strong>
+                  <div class="whitespace-pre-line text-slate-700" x-text="selectedManagedPub.authorBio"></div>
+                </div>
+              </div>
+
+              <!-- Two-Column Admin Verification + Ready-to-Copy Fanpage Draft -->
+              <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                <div class="acad-card p-5 space-y-3">
+                  <h3 class="text-base tereconet-section-title">Verify Report &amp; Fanpage Status</h3>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Verification / Fanpage Status *</label>
+                    <select x-model="pubReviewForm.status" class="acad-input text-xs font-semibold">
+                      <option value="SUBMITTED">SUBMITTED (Pending Review)</option>
+                      <option value="VERIFIED">VERIFIED (Proof &amp; Acknowledgement Verified)</option>
+                      <option value="FEATURED_ON_FANPAGE">FEATURED_ON_FANPAGE (Posted on Fanpage &amp; Public Showcase)</option>
+                      <option value="NEEDS_UPDATE">NEEDS_UPDATE (Request Update from Author)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Published TERECONET Fanpage Post URL (Optional)</label>
+                    <input type="url" x-model="pubReviewForm.fanpagePostUrl" class="acad-input text-xs font-mono-code"
+                           placeholder="https://www.facebook.com/tereconet/posts/..." />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Secretariat / Editorial Note to Author</label>
+                    <textarea x-model="pubReviewForm.adminNote" rows="3" class="acad-input text-xs"
+                              placeholder="Optional note or instructions if requesting an updated PDF/portrait..."></textarea>
+                  </div>
+                  <label class="flex items-center gap-2 text-xs">
+                    <input type="checkbox" x-model="pubReviewForm.sendEmail" />
+                    <span>Send status update email to reporting author</span>
+                  </label>
+                  <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <button @click="submitPubReviewDecision()" :disabled="busy" class="btn-navy text-xs">Save Publication Status</button>
+                    <button x-show="user?.isGlobalAdmin" @click="deleteMyPubReport(selectedManagedPub.pubId)" :disabled="busy" type="button" class="btn-secondary text-xs text-red-700">Delete Record</button>
+                  </div>
+                </div>
+
+                <div class="acad-card p-5 space-y-3">
+                  <div class="flex items-center justify-between tereconet-section-title">
+                    <h3 class="text-base">TERECONET Fanpage Spotlight Draft</h3>
+                    <button type="button" @click="copyFanpagePostDraft(selectedManagedPub)" class="btn-ice text-xs">Copy Fanpage Draft</button>
+                  </div>
+                  <p class="text-xs text-slate-500">Auto-formatted from the author's bibliographic metadata, educational impact highlights, reflection quote, and bio:</p>
+                  <textarea readonly rows="12" class="acad-input font-mono-code text-xs leading-relaxed bg-slate-50"
+                            :value="buildFanpagePostDraft(selectedManagedPub)"></textarea>
                 </div>
               </div>
             </div>
