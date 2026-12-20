@@ -257,24 +257,34 @@ button:disabled {
   vertical-align: top;
 }
 
-/* Print Rules (For Printable BERA Participant Consent Form) */
+/* Print Rules (For Printable BERA Consent Form & Publication AI Content Brief PDF) */
 @media print {
+  @page {
+    size: A4;
+    margin: 14mm 16mm;
+  }
   body * {
     visibility: hidden;
   }
-  #printable-consent-sheet,
-  #printable-consent-sheet * {
+  .active-print-sheet,
+  .active-print-sheet * {
     visibility: visible;
   }
-  #printable-consent-sheet {
+  .active-print-sheet {
     position: absolute;
     left: 0;
     top: 0;
     width: 100%;
     border: none !important;
+    box-shadow: none !important;
     padding: 0 !important;
+    margin: 0 !important;
     background: #FFFFFF !important;
-    color: #000000 !important;
+    color: #0F172A !important;
+  }
+  .print-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
   .no-print {
     display: none !important;

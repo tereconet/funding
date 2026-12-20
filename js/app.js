@@ -1,5 +1,5 @@
 /**
- * TRGARS v3.1 — Alpine.js Application Store & State Machine (+ Publication & Educational Impact Reporting)
+ * TRGARS v3.1.3 — Alpine.js Application Store & State Machine (+ Publication Reporting & AI Markdown/PDF Export)
  * Includes:
  * - Official TERECONET Sign-In Modal + Google Identity Services
  * - Evergreen Multi-Year Call Editor & Vietnam Timezone Date Formatting
@@ -233,6 +233,8 @@ window.trgarsApp = function () {
     showSignInModal: false,
     showProfileModal: false,
     showConsentModal: false,
+    showPubBriefModal: false,
+    activePubBrief: null,
     showReminderModal: false,
     showThankModal: false,
     pendingProofFileObj: null,
@@ -1247,6 +1249,160 @@ window.trgarsApp = function () {
       } catch (e) {
         this.notify('Could not auto-copy—select and copy the draft from the preview box below.', 'error');
       }
+    },
+
+    buildPubAiMarkdown(mp) {
+      if (!mp) return '';
+      var imp = mp.educationalImpact || {};
+      var snap = mp.submitterSnapshot || {};
+      var leg = mp.legacyGrantInfo || {};
+      var pubDateFormatted = mp.publicationDate ? formatDDMMYYYY(mp.publicationDate) : 'Not specified';
+      var isPortal = mp.grantOrigin === 'PORTAL_GRANT';
+      var grantSummary = isPortal
+        ? ('TESS Research Grant (Portal Grant ID: ' + (mp.appId || '-') + (mp.linkedBatchTitle ? ' | Batch: ' + mp.linkedBatchTitle : '') + ')')
+        : ((leg.grantProgram || 'TESS Research Grant (Pre-Portal)') + (leg.awardPeriod ? ' — ' + leg.awardPeriod : ''));
+      var fundedProjectTitle = isPortal
+        ? (mp.linkedProjectTitle || 'See portal grant record ' + (mp.appId || ''))
+        : (leg.projectTitle || 'Not specified');
+
+      var lines = [
+        '---',
+        'document_type: TERECONET_AI_Facebook_Content_Brief',
+        'report_id: "' + String(mp.pubId || '').replace(/"/g, '\\"') + '"',
+        'status: "' + String(mp.status || 'SUBMITTED') + '"',
+        'fanpage_consent: ' + (mp.fanpageConsent ? 'true' : 'false'),
+        'output_category: "' + String(mp.outputType || '').replace(/"/g, '\\"') + '"',
+        'publication_date: "' + String(pubDateFormatted).replace(/"/g, '\\"') + '"',
+        'grant_origin: "' + String(mp.grantOrigin || '') + '"',
+        '---',
+        '',
+        '# TERECONET Publication Report & AI Facebook Content Brief (' + (mp.pubId || 'DRAFT') + ')',
+        '',
+        '> **AI Content Generation Instructions (For TERECONET Facebook Fanpage):**',
+        '> Use ONLY the verified facts in this brief to draft engaging Facebook fanpage content for the **TESOL Research Collaboration Network (TERECONET)**.',
+        '> 1. **Lead with Educational Impact:** Open with a compelling, accessible hook highlighting what this study means for learners, classroom practice, and educators in Vietnam.',
+        '> 2. **Tone & Audience:** Warm, scholarly yet accessible, collegial, and celebratory of teacher-researchers—avoiding clickbait or ungrounded claims.',
+        '> 3. **Key Deliverables to Generate:** Provide (a) a primary English Facebook spotlight post (200–300 words) with scannable impact bullets, full citation/DOI link, TERECONET grant credit, and short author bio; (b) a concise Vietnamese-English bilingual alternative; and (c) a short image/portrait caption.',
+        '> 4. **Consent Check:** Fanpage consent on record is **' + (mp.fanpageConsent ? 'GRANTED' : 'NOT GRANTED — DO NOT PUBLISH PUBLICLY WITHOUT AUTHOR APPROVAL') + '**.',
+        '',
+        '## 1. Publication & Bibliographic Metadata',
+        '- **Report ID:** ' + (mp.pubId || '-'),
+        '- **Output Category:** ' + (mp.outputType || '-'),
+        '- **Title of Published Work:** ' + (mp.publicationTitle || '-'),
+        '- **Author(s) (Published Order):** ' + (mp.authorsText || '-'),
+        '- **Journal / Volume / Publisher:** ' + (mp.venuePublisher || '-'),
+        '- **Publication Date:** ' + pubDateFormatted,
+        '- **Official DOI / URL:** ' + (mp.doiOrUrl || 'Not provided'),
+        '- **Full Bibliographic Citation:** ' + (mp.fullCitation || 'Not provided'),
+        '',
+        '## 2. TERECONET Grant Linkage & Funding Acknowledgement',
+        '- **Grant Programme / Cohort:** ' + grantSummary,
+        '- **Original Funded Research Project Title:** ' + fundedProjectTitle
+      ];
+
+      if (!isPortal && leg.grantCodeOrNote) {
+        lines.push('- **Grant Reference / Research Group Note:** ' + leg.grantCodeOrNote);
+      }
+      lines.push('- **TERECONET Funding Acknowledged in Text:** ' + (mp.hasAcknowledgement ? 'Yes' : 'No'));
+      if (mp.acknowledgementText) {
+        lines.push('- **Verbatim Acknowledgement Text:** "' + mp.acknowledgementText + '"');
+      }
+
+      lines.push('');
+      lines.push('## 3. Key Highlights: Impacts of the Research for Education');
+      lines.push('');
+      lines.push('### A. Impact on Learners & Classroom Learning');
+      lines.push(imp.classroomLearnerImpact || '_Not provided._');
+      lines.push('');
+      lines.push('### B. Practical Takeaways for Teachers & Pedagogical Practice');
+      lines.push(imp.teacherPracticeImpact || '_Not provided._');
+      lines.push('');
+      lines.push('### C. Broader Implications for Curriculum, Teacher Education, or Policy');
+      lines.push(imp.broaderEducationalTakeaway || '_Not provided._');
+      lines.push('');
+      lines.push('### D. Author Reflection / Direct Quote for Fanpage');
+      lines.push(imp.fanpageQuote ? ('> "' + imp.fanpageQuote + '"') : '_Not provided._');
+
+      lines.push('');
+      lines.push('## 4. Author Profile & Fanpage Media Kit');
+      lines.push('- **Reporting Author:** ' + (snap.fullName || mp.submitterEmail || '-'));
+      lines.push('- **Current Affiliation:** ' + (snap.affiliation || '-'));
+      lines.push('- **TERECONET Category:** ' + (snap.affiliateCategory || '-'));
+      lines.push('- **Author Bio for Fanpage:** ' + (mp.authorBio || 'Not provided'));
+      lines.push('- **External High-Res Portrait Link:** ' + (mp.portraitUrl || 'None provided'));
+      lines.push('- **Portal-Uploaded Portrait File:** ' + (mp.hasPortraitFile ? (mp.portraitFilename || 'Available in Admin Hub') : 'None uploaded'));
+      lines.push('- **Internal PDF Proof Verified File:** ' + (mp.hasPdfProof ? (mp.pdfProofFilename || 'Uploaded (Internal Only)') : 'None'));
+      if (mp.fanpagePostUrl) {
+        lines.push('- **Published Fanpage Post URL:** ' + mp.fanpagePostUrl);
+      }
+      lines.push('');
+      lines.push('## 5. Suggested Hashtags');
+      lines.push('`#TERECONET` `#TESSResearchGrant` `#EducationalResearch` `#TESOLVietnam` `#ResearchToPractice` `#TeacherResearch`');
+      lines.push('');
+
+      return lines.join('\n');
+    },
+
+    exportPubReportMarkdown(mp) {
+      if (!mp) return;
+      var mdContent = this.buildPubAiMarkdown(mp);
+      var safeId = String(mp.pubId || 'PUB_REPORT').replace(/[^A-Za-z0-9\-_]/g, '_');
+      var slug = String(mp.publicationTitle || '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 36);
+      var filename = 'TERECONET_FB_AI_Brief_' + safeId + (slug ? '_' + slug : '') + '.md';
+
+      var blob = new Blob([mdContent], { type: 'text/markdown;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () {
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }, 500);
+      this.notify('Downloaded AI content brief: ' + filename, 'info');
+    },
+
+    async copyPubAiMarkdown(mp) {
+      if (!mp) return;
+      var mdContent = this.buildPubAiMarkdown(mp);
+      try {
+        await navigator.clipboard.writeText(mdContent);
+        this.notify('Full AI Markdown Brief copied to clipboard! Paste directly into your AI assistant.', 'info');
+      } catch (e) {
+        this.notify('Could not auto-copy—use Export .md or select from the preview.', 'error');
+      }
+    },
+
+    openPubBriefPreview(mp, autoPrint) {
+      if (!mp) return;
+      this.showConsentModal = false;
+      this.activePubBrief = mp;
+      this.showPubBriefModal = true;
+      if (autoPrint) {
+        var self = this;
+        this.$nextTick(function () {
+          setTimeout(function () {
+            self.printActivePubBrief();
+          }, 180);
+        });
+      }
+    },
+
+    printActivePubBrief() {
+      if (!this.activePubBrief) return;
+      var prevTitle = document.title;
+      var safeId = String(this.activePubBrief.pubId || 'PUB_REPORT').replace(/[^A-Za-z0-9\-_]/g, '_');
+      document.title = 'TERECONET_FB_AI_Brief_' + safeId;
+      window.print();
+      setTimeout(function () {
+        document.title = prevTitle;
+      }, 600);
     },
 
     // ========================================================================

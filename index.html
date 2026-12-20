@@ -8,11 +8,11 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Plus+Jakarta+Sans:wght@600;700&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="./css/bluescale.css?v=3.1.2" />
+  <link rel="stylesheet" href="./css/bluescale.css?v=3.1.3" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
-  <script src="./js/config.js?v=3.1.2"></script>
-  <script src="./js/api.js?v=3.1.2"></script>
-  <script src="./js/app.js?v=3.1.2"></script>
+  <script src="./js/config.js?v=3.1.3"></script>
+  <script src="./js/api.js?v=3.1.3"></script>
+  <script src="./js/app.js?v=3.1.3"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.3/dist/cdn.min.js"></script>
 </head>
 <body x-data="trgarsApp()" x-init="init()" class="min-h-screen flex flex-col">
@@ -162,7 +162,7 @@
 
               <!-- Primary Action Bar -->
               <div class="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
-                <button @click="showConsentModal = true" class="btn-secondary text-xs">
+                <button @click="showPubBriefModal = false; showConsentModal = true" class="btn-secondary text-xs">
                   BERA Consent Form Template (Printable)
                 </button>
 
@@ -829,7 +829,7 @@
               <h3 class="text-base">Part E: Ethical Considerations (BERA Guidelines)</h3>
               <p class="text-xs font-normal text-slate-500 mt-0.5">Outline how participant rights, voluntary informed consent, anonymity, and secure storage will be upheld.</p>
             </div>
-            <button @click="showConsentModal = true" type="button" class="btn-ice text-xs">Printable Consent Template</button>
+            <button @click="showPubBriefModal = false; showConsentModal = true" type="button" class="btn-ice text-xs">Printable Consent Template</button>
           </div>
           <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
@@ -970,6 +970,12 @@
                 </div>
 
                 <div class="flex flex-wrap items-center gap-2">
+                  <button @click="exportPubReportMarkdown(rep)" class="btn-secondary text-xs" title="Download AI Content Brief as Markdown (.md)">
+                    Export .md
+                  </button>
+                  <button @click="openPubBriefPreview(rep, true)" class="btn-secondary text-xs" title="Save AI Content Brief as PDF">
+                    Export PDF
+                  </button>
                   <button x-show="rep.hasPdfProof" @click="downloadPubFile(rep, 'PDF_PROOF')" class="btn-ice text-xs">
                     PDF Proof
                   </button>
@@ -2039,7 +2045,11 @@
                           x-text="mp.status"></span>
                   </td>
                   <td>
-                    <button @click="openManagedPubDetail(mp)" class="btn-primary text-xs py-1.5 px-3">Review &amp; Fanpage Kit</button>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <button @click="openManagedPubDetail(mp)" class="btn-primary text-xs py-1.5 px-3">Review &amp; Fanpage Kit</button>
+                      <button @click="exportPubReportMarkdown(mp)" class="btn-secondary text-xs py-1.5 px-2.5" title="Download AI Content Brief (.md)">.md</button>
+                      <button @click="openPubBriefPreview(mp, true)" class="btn-secondary text-xs py-1.5 px-2.5" title="Export AI Content Brief (PDF)">PDF</button>
+                    </div>
                   </td>
                 </tr>
               </template>
@@ -2083,6 +2093,14 @@
                     <a x-show="selectedManagedPub.portraitUrl"
                        :href="selectedManagedPub.portraitUrl" target="_blank" rel="noopener"
                        class="btn-secondary text-xs">Open Portrait Link &nearr;</a>
+                    <button @click="exportPubReportMarkdown(selectedManagedPub)" class="btn-ice text-xs"
+                            title="Download structured Markdown brief for AI Facebook content generation">
+                      Export AI Brief (.md)
+                    </button>
+                    <button @click="openPubBriefPreview(selectedManagedPub, true)" class="btn-ice text-xs"
+                            title="Preview and save vector PDF brief for AI Facebook content generation">
+                      Export AI Brief (PDF)
+                    </button>
                     <button @click="openReminderModal(selectedManagedPub.submitterSnapshot?.contactEmail || selectedManagedPub.submitterEmail, '[TERECONET Publication] Regarding ' + selectedManagedPub.pubId, selectedManagedPub.pubId)"
                             class="btn-secondary text-xs">Email Author</button>
                   </div>
@@ -2190,13 +2208,30 @@
                 </div>
 
                 <div class="acad-card p-5 space-y-3">
-                  <div class="flex items-center justify-between tereconet-section-title">
-                    <h3 class="text-base">TERECONET Fanpage Spotlight Draft</h3>
-                    <button type="button" @click="copyFanpagePostDraft(selectedManagedPub)" class="btn-ice text-xs">Copy Fanpage Draft</button>
+                  <div class="flex flex-wrap items-center justify-between gap-2 tereconet-section-title">
+                    <h3 class="text-base">AI Facebook Content Brief &amp; Fanpage Kit</h3>
+                    <div class="flex flex-wrap gap-1.5">
+                      <button type="button" @click="exportPubReportMarkdown(selectedManagedPub)" class="btn-primary py-1 px-2.5 text-xs">
+                        Download .md
+                      </button>
+                      <button type="button" @click="openPubBriefPreview(selectedManagedPub, true)" class="btn-navy py-1 px-2.5 text-xs">
+                        Export PDF
+                      </button>
+                    </div>
                   </div>
-                  <p class="text-xs text-slate-500">Auto-formatted from the author's bibliographic metadata, educational impact highlights, reflection quote, and bio:</p>
-                  <textarea readonly rows="12" class="acad-input font-mono-code text-xs leading-relaxed bg-slate-50"
-                            :value="buildFanpagePostDraft(selectedManagedPub)"></textarea>
+                  <p class="text-xs text-slate-500">
+                    Export the complete structured brief (<strong>.md</strong> or vector <strong>PDF</strong> with AI instructions, citation, educational impact highlights, bio &amp; portrait links) to drop straight into an AI assistant for Facebook content generation:
+                  </p>
+                  <div class="flex flex-wrap gap-2">
+                    <button type="button" @click="copyPubAiMarkdown(selectedManagedPub)" class="btn-ice py-1 px-2.5 text-xs">
+                      Copy Full AI Markdown Brief
+                    </button>
+                    <button type="button" @click="copyFanpagePostDraft(selectedManagedPub)" class="btn-secondary py-1 px-2.5 text-xs">
+                      Copy Quick Post Draft
+                    </button>
+                  </div>
+                  <textarea readonly rows="11" class="acad-input font-mono-code text-xs leading-relaxed bg-slate-50"
+                            :value="buildPubAiMarkdown(selectedManagedPub)"></textarea>
                 </div>
               </div>
             </div>
@@ -2514,7 +2549,7 @@
         </div>
       </div>
 
-      <div id="printable-consent-sheet" class="space-y-4 text-sm text-slate-900 leading-relaxed p-2">
+      <div id="printable-consent-sheet" :class="showConsentModal ? 'active-print-sheet' : ''" class="space-y-4 text-sm text-slate-900 leading-relaxed p-2">
         <div class="text-center border-b-2 border-slate-800 pb-3">
           <div class="text-xs font-bold uppercase tracking-widest text-slate-600">TESOL Research Collaboration Network (TERECONET)</div>
           <h2 class="text-lg font-bold uppercase mt-1">Research Participant Information &amp; Consent Form</h2>
@@ -2602,6 +2637,115 @@
         <button @click="showThankModal = false" class="btn-secondary text-xs">Cancel</button>
         <button @click="sendThankYouNow()" :disabled="busy" class="btn-primary text-xs">Send Thank-You Email</button>
       </div>
+    </div>
+  </div>
+
+  <!-- ==================================================================== -->
+  <!-- MODAL 5: PRINTABLE PUBLICATION REPORT & AI FACEBOOK CONTENT BRIEF    -->
+  <!-- ==================================================================== -->
+  <div x-show="showPubBriefModal" x-cloak class="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4"
+       @click.self="showPubBriefModal = false">
+    <div class="acad-card max-w-3xl w-full p-6 max-h-[92vh] overflow-y-auto space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2 tereconet-section-title no-print">
+        <div>
+          <h3 class="text-base">Publication Report — AI Facebook Content Brief</h3>
+          <p class="text-xs font-normal text-slate-500">Choose "Save as PDF" in the print dialog for a clean, text-selectable PDF ready for any AI tool.</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" @click="exportPubReportMarkdown(activePubBrief)" class="btn-ice text-xs">Download .md</button>
+          <button type="button" @click="printActivePubBrief()" class="btn-primary text-xs">Save as PDF / Print</button>
+          <button type="button" @click="showPubBriefModal = false" class="btn-secondary text-xs">Close</button>
+        </div>
+      </div>
+
+      <template x-if="activePubBrief">
+        <div id="printable-pub-brief-sheet"
+             :class="showPubBriefModal ? 'active-print-sheet' : ''"
+             class="space-y-4 text-sm text-slate-900 leading-relaxed p-2">
+
+          <div class="border-b-2 border-slate-800 pb-3 flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <div class="text-xs font-bold uppercase tracking-widest text-slate-600">TESOL Research Collaboration Network (TERECONET)</div>
+              <h2 class="text-lg font-bold text-[#00205B] mt-0.5">Publication Report &amp; AI Facebook Content Brief</h2>
+            </div>
+            <div class="text-right text-xs font-mono-code">
+              <div class="font-bold text-[#00205B]" x-text="activePubBrief.pubId"></div>
+              <div x-text="'Status: ' + (activePubBrief.status || 'SUBMITTED')"></div>
+              <div :class="activePubBrief.fanpageConsent ? 'text-green-800 font-bold' : 'text-red-700 font-bold'"
+                   x-text="activePubBrief.fanpageConsent ? 'Fanpage Consent: GRANTED' : 'Fanpage Consent: NOT GRANTED'"></div>
+            </div>
+          </div>
+
+          <!-- AI Framing Instructions Callout -->
+          <div class="border border-slate-400 bg-slate-50 p-3.5 rounded-lg text-xs space-y-1 print-avoid-break">
+            <div class="font-bold uppercase tracking-wide text-[#00205B]">AI Content Generation Instructions (TERECONET Facebook Fanpage)</div>
+            <p>
+              Use only the verified information in this report to draft engaging Facebook fanpage posts for the <strong>TESOL Research Collaboration Network (TERECONET)</strong>.
+              Lead with the <strong>concrete educational impacts</strong> for learners, classroom practice, and teachers in Vietnam. Keep the tone warm, collegial, scholarly yet accessible, and grounded in the text below. Include the full bibliographic citation, DOI/URL, TERECONET funding credit, short author bio, and hashtags (<code>#TERECONET #TESSResearchGrant #EducationalResearch #TESOLVietnam #ResearchToPractice</code>).
+            </p>
+          </div>
+
+          <!-- 1. Bibliographic & Grant Linkage -->
+          <div class="space-y-2 text-xs sm:text-sm print-avoid-break">
+            <div class="font-bold uppercase text-xs tracking-wider text-[#00205B] border-b border-slate-200 pb-1">1. Publication &amp; Funded Grant Metadata</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 text-xs">
+              <div class="sm:col-span-2"><strong>Published Title:</strong> <span x-text="activePubBrief.publicationTitle"></span></div>
+              <div><strong>Output Category:</strong> <span x-text="activePubBrief.outputType"></span></div>
+              <div><strong>Publication Date:</strong> <span class="font-mono-code" x-text="formatDisplayDate(activePubBrief.publicationDate) || '-'"></span></div>
+              <div><strong>Author(s) (Published Order):</strong> <span x-text="activePubBrief.authorsText"></span></div>
+              <div><strong>Journal / Volume / Publisher:</strong> <span x-text="activePubBrief.venuePublisher"></span></div>
+              <div class="sm:col-span-2" x-show="activePubBrief.doiOrUrl"><strong>Official DOI / URL:</strong> <span class="font-mono-code break-all" x-text="activePubBrief.doiOrUrl"></span></div>
+              <div class="sm:col-span-2" x-show="activePubBrief.fullCitation"><strong>Full Citation:</strong> <span x-text="activePubBrief.fullCitation"></span></div>
+              <div class="sm:col-span-2">
+                <strong>Funded Grant Origin:</strong>
+                <span x-text="activePubBrief.grantOrigin === 'PORTAL_GRANT' ? ('TESS Research Grant (Portal ID: ' + activePubBrief.appId + (activePubBrief.linkedBatchTitle ? ' — ' + activePubBrief.linkedBatchTitle : '') + ')') : ((activePubBrief.legacyGrantInfo?.grantProgram || 'TESS Research Grant (Pre-Portal)') + (activePubBrief.legacyGrantInfo?.awardPeriod ? ' (' + activePubBrief.legacyGrantInfo.awardPeriod + ')' : ''))"></span>
+              </div>
+              <div class="sm:col-span-2">
+                <strong>Original Funded Project Title:</strong>
+                <span x-text="activePubBrief.grantOrigin === 'PORTAL_GRANT' ? (activePubBrief.linkedProjectTitle || activePubBrief.appId) : (activePubBrief.legacyGrantInfo?.projectTitle || '-')"></span>
+              </div>
+              <div class="sm:col-span-2">
+                <strong>TERECONET Funding Acknowledged:</strong>
+                <span x-text="activePubBrief.hasAcknowledgement ? ('Yes — “' + (activePubBrief.acknowledgementText || 'Confirmed') + '”') : 'Not confirmed'"></span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 2. Key Highlights: Impacts for Education -->
+          <div class="space-y-2.5 text-xs sm:text-sm">
+            <div class="font-bold uppercase text-xs tracking-wider text-[#00205B] border-b border-slate-200 pb-1">2. Key Highlights: Impacts of the Research for Education</div>
+
+            <div class="p-3 border border-slate-300 rounded-lg space-y-1 text-xs print-avoid-break">
+              <div class="font-bold text-[#00205B]">A. Impact on Learners &amp; Classroom Learning</div>
+              <div class="whitespace-pre-line" x-text="activePubBrief.educationalImpact?.classroomLearnerImpact || 'Not provided.'"></div>
+            </div>
+
+            <div class="p-3 border border-slate-300 rounded-lg space-y-1 text-xs print-avoid-break">
+              <div class="font-bold text-[#00205B]">B. Practical Takeaways for Teachers &amp; Pedagogical Practice</div>
+              <div class="whitespace-pre-line" x-text="activePubBrief.educationalImpact?.teacherPracticeImpact || 'Not provided.'"></div>
+            </div>
+
+            <div x-show="activePubBrief.educationalImpact?.broaderEducationalTakeaway" class="p-3 border border-slate-300 rounded-lg space-y-1 text-xs print-avoid-break">
+              <div class="font-bold text-[#00205B]">C. Broader Implications for Curriculum, Teacher Education, or Policy</div>
+              <div class="whitespace-pre-line" x-text="activePubBrief.educationalImpact?.broaderEducationalTakeaway"></div>
+            </div>
+
+            <div x-show="activePubBrief.educationalImpact?.fanpageQuote" class="p-3 border border-slate-300 rounded-lg space-y-1 text-xs print-avoid-break">
+              <div class="font-bold text-[#00205B]">D. Author Reflection / Direct Quote for Fanpage</div>
+              <div class="italic whitespace-pre-line" x-text="'“' + activePubBrief.educationalImpact?.fanpageQuote + '”'"></div>
+            </div>
+          </div>
+
+          <!-- 3. Author Bio & Portrait Assets -->
+          <div class="space-y-1.5 text-xs print-avoid-break">
+            <div class="font-bold uppercase text-xs tracking-wider text-[#00205B] border-b border-slate-200 pb-1">3. Author Profile &amp; Fanpage Media Assets</div>
+            <div><strong>Reporting Author &amp; Affiliation:</strong> <span x-text="(activePubBrief.submitterSnapshot?.fullName || activePubBrief.submitterEmail) + (activePubBrief.submitterSnapshot?.affiliation ? ' — ' + activePubBrief.submitterSnapshot.affiliation : '')"></span></div>
+            <div x-show="activePubBrief.authorBio"><strong>Author Bio for Fanpage:</strong> <span class="whitespace-pre-line" x-text="activePubBrief.authorBio"></span></div>
+            <div x-show="activePubBrief.portraitUrl"><strong>High-Res Author Portrait Link:</strong> <span class="font-mono-code break-all" x-text="activePubBrief.portraitUrl"></span></div>
+            <div x-show="activePubBrief.hasPortraitFile"><strong>Portal-Uploaded Portrait File:</strong> <span class="font-mono-code" x-text="activePubBrief.portraitFilename"></span></div>
+          </div>
+        </div>
+      </template>
     </div>
   </div>
 
